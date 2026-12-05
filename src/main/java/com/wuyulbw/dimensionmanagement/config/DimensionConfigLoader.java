@@ -153,16 +153,24 @@ public final class DimensionConfigLoader {
     }
 
     private ContentPolicy readContent(JsonObject json, JsonObject defaults, Path file, List<String> errors) {
-        JsonObject content = objectOrNull(json.get("content"));
+        JsonElement contentElement = json.get("content");
+        JsonObject content = objectOrNull(contentElement);
+        if (contentElement != null && content == null) {
+            errors.add(file + ": content 必须是 JSON 对象");
+        }
         if (content == null) {
-            content = objectOrNull(defaults.get("content"));
+            JsonElement defaultsContent = defaults.get("content");
+            content = objectOrNull(defaultsContent);
+            if (defaultsContent != null && content == null) {
+                errors.add(ConfigPaths.defaultsFile(configDir) + ": content 必须是 JSON 对象");
+            }
         }
         if (content == null) {
             content = new JsonObject();
         }
 
         ContentPolicy.Rule defaultRule = parseRule(content.get("default"), ContentPolicy.Rule.DENY, file, "default", errors);
-        ContentPolicy.Rule unknownRule = ContentPolicy.Rule.DENY;
+        ContentPolicy.Rule unknownRule = null;
         boolean logUnknown = true;
         JsonElement unknownElement = content.get("unknown");
         if (unknownElement != null) {
@@ -189,7 +197,11 @@ public final class DimensionConfigLoader {
         }
 
         Map<String, ContentPolicy.Rule> mods = new LinkedHashMap<>();
-        JsonObject modsObject = objectOrNull(content.get("mods"));
+        JsonElement modsElement = content.get("mods");
+        JsonObject modsObject = objectOrNull(modsElement);
+        if (modsElement != null && modsObject == null) {
+            errors.add(file + ": content.mods 必须是 JSON 对象");
+        }
         if (modsObject != null) {
             for (String namespace : modsObject.keySet()) {
                 ContentPolicy.Rule rule = parseRule(modsObject.get(namespace), null, file, "mods." + namespace, errors);
@@ -201,7 +213,12 @@ public final class DimensionConfigLoader {
 
         Map<String, ContentPolicy.CategoryPolicy> categories = new LinkedHashMap<>();
         for (String category : CATEGORIES) {
-            JsonObject categoryObject = objectOrNull(content.get(category));
+            JsonElement categoryElement = content.get(category);
+            JsonObject categoryObject = objectOrNull(categoryElement);
+            if (categoryElement != null && categoryObject == null) {
+                errors.add(file + ": content." + category + " 必须是 JSON 对象");
+                continue;
+            }
             if (categoryObject == null) {
                 continue;
             }
@@ -252,9 +269,26 @@ public final class DimensionConfigLoader {
                 errors.add(file + ": content." + category + "." + key + " 只能包含字符串");
                 continue;
             }
-            values.add(entry.getAsString());
+            String value = entry.getAsString();
+            // 坑：只校验语法，不校验注册表存在性；写错路径仍不会匹配。
+            if (!isValidContentId(value)) {
+                errors.add(file + ": content." + category + "." + key + " 非法 ID " + value);
+                continue;
+            }
+            values.add(value);
         }
         return values;
+    }
+
+    private boolean isValidContentId(String value) {
+        if (value.startsWith("#")) {
+            return Identifier.tryParse(value.substring(1)) != null;
+        }
+        if (value.endsWith(":*")) {
+            String namespace = value.substring(0, value.length() - 2);
+            return Identifier.tryParse(namespace + ":x") != null;
+        }
+        return Identifier.tryParse(value) != null;
     }
 
     private JsonObject readObject(Path file, List<String> errors) {

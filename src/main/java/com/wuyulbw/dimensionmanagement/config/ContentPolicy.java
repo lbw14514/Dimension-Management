@@ -8,6 +8,7 @@ import net.minecraft.resources.Identifier;
 public record ContentPolicy(
         Rule defaultRule,
         Rule unknownRule,
+        // 坑：logUnknown 目前只解析不记录，deny_and_log 不会写日志。
         boolean logUnknown,
         Map<String, Rule> mods,
         Map<String, CategoryPolicy> categories
@@ -29,6 +30,7 @@ public record ContentPolicy(
     }
 
     public record CategoryPolicy(Set<String> allow, Set<String> deny) {
+        // 坑：只支持精确 ID 和 namespace:*，配置写 * 或 #tag 不会匹配。
         public boolean explicitlyDenies(Identifier id) {
             return deny.contains(id.toString()) || deny.contains(id.getNamespace() + ":*");
         }

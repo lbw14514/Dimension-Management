@@ -84,4 +84,38 @@ class DimensionConfigLoaderTest {
         assertEquals(ContentPolicy.Rule.DENY,
                 config.content().decide(Identifier.parse("testmod:good_block"), "blocks"));
     }
+
+    @Test
+    void reportsNonObjectContent() throws Exception {
+        Path dimensionDir = tempDir.resolve("dimensions/testmod");
+        Files.createDirectories(dimensionDir);
+        Files.writeString(dimensionDir.resolve("sky.json"), """
+                {
+                  "id": "testmod:sky",
+                  "content": []
+                }
+                """, StandardCharsets.UTF_8);
+
+        DimensionConfigLoader.LoadResult result = new DimensionConfigLoader(tempDir).load();
+        assertTrue(result.errors().stream().anyMatch(error -> error.contains("content 必须是 JSON 对象")));
+    }
+
+    @Test
+    void reportsNonObjectModsAndCategory() throws Exception {
+        Path dimensionDir = tempDir.resolve("dimensions/testmod");
+        Files.createDirectories(dimensionDir);
+        Files.writeString(dimensionDir.resolve("sky.json"), """
+                {
+                  "id": "testmod:sky",
+                  "content": {
+                    "mods": [],
+                    "blocks": "deny"
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+
+        DimensionConfigLoader.LoadResult result = new DimensionConfigLoader(tempDir).load();
+        assertTrue(result.errors().stream().anyMatch(error -> error.contains("content.mods 必须是 JSON 对象")));
+        assertTrue(result.errors().stream().anyMatch(error -> error.contains("content.blocks 必须是 JSON 对象")));
+    }
 }

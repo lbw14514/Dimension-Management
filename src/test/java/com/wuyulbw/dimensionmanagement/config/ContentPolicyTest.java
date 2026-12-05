@@ -1,13 +1,22 @@
 package com.wuyulbw.dimensionmanagement.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class ContentPolicyTest {
+    @TempDir
+    Path tempDir;
+
     private static final Identifier PRESS = Identifier.fromNamespaceAndPath("create", "mechanical_press");
     private static final Identifier SPECIAL_ITEM = Identifier.fromNamespaceAndPath("somemod", "special_item");
     private static final Identifier UNKNOWN = Identifier.fromNamespaceAndPath("unknownmod", "thing");
@@ -62,5 +71,49 @@ class ContentPolicyTest {
                 ))
         );
         assertEquals(ContentPolicy.Rule.DENY, conflicting.decide(PRESS, "blocks"));
+    }
+
+    @Test
+    void defaultAllowAppliesWhenUnknownOmitted() throws Exception {
+        Path dimensionDir = tempDir.resolve("dimensions/testmod");
+        Files.createDirectories(dimensionDir);
+        Files.writeString(dimensionDir.resolve("sky.json"), """
+                {
+                  "id": "testmod:sky",
+                  "content": {
+                    "default": "allow"
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+
+        DimensionConfigLoader.LoadResult result = new DimensionConfigLoader(tempDir).load();
+        assertFalse(result.hasErrors(), result.errors().toString());
+        DimensionConfig config = result.dimensions().get(Identifier.parse("testmod:sky"));
+        assertNotNull(config);
+        assertEquals(ContentPolicy.Rule.ALLOW, config.content().decide(UNKNOWN, "blocks"));
+    }
+
+    @Test
+    void explicitUnknownRuleOverridesDefault() {
+        ContentPolicy policy = new ContentPolicy(
+                ContentPolicy.Rule.ALLOW,
+                ContentPolicy.Rule.DENY,
+                false,
+                Map.of(),
+                Map.of()
+        );
+        assertEquals(ContentPolicy.Rule.DENY, policy.decide(UNKNOWN, "blocks"));
+    }
+
+    @Test
+    void modRuleOverridesDefault() {
+        ContentPolicy policy = new ContentPolicy(
+                ContentPolicy.Rule.ALLOW,
+                null,
+                false,
+                Map.of("somemod", ContentPolicy.Rule.DENY),
+                Map.of()
+        );
+        assertEquals(ContentPolicy.Rule.DENY, policy.decide(SPECIAL_ITEM, "items"));
     }
 }

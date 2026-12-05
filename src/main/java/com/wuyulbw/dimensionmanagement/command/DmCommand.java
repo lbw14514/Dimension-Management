@@ -4,7 +4,6 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.wuyulbw.dimensionmanagement.catalog.DimensionCatalog;
 import com.wuyulbw.dimensionmanagement.catalog.DimensionSummary;
 import com.wuyulbw.dimensionmanagement.config.ConfigService;
@@ -81,7 +80,7 @@ public final class DmCommand {
     }
 
     private static int validate(CommandContext<CommandSourceStack> context, ConfigService configService) {
-        DimensionConfigLoader.LoadResult result = configService.reload();
+        DimensionConfigLoader.LoadResult result = configService.validate();
         if (result.hasErrors()) {
             context.getSource().sendFailure(Component.literal("配置有 " + result.errors().size() + " 个错误"));
             for (String error : result.errors()) {
@@ -126,17 +125,25 @@ public final class DmCommand {
         return Command.SINGLE_SUCCESS;
     }
 
-    private static int listQuarantine(CommandContext<CommandSourceStack> context, boolean all)
-            throws CommandSyntaxException {
-        ServerPlayer player = context.getSource().getPlayerOrException();
-        MinecraftServer server = context.getSource().getServer();
+    private static int listQuarantine(CommandContext<CommandSourceStack> context, boolean all) {
+        CommandSourceStack source = context.getSource();
+        MinecraftServer server = source.getServer();
         QuarantineStore store = QuarantineStore.get(server);
-        List<QuarantineStore.Entry> entries = all
-                ? store.allEntries()
-                : store.entries(player.getUUID());
+
+        List<QuarantineStore.Entry> entries;
+        if (all) {
+            entries = store.allEntries();
+        } else {
+            ServerPlayer player = source.getPlayer();
+            if (player == null) {
+                source.sendFailure(Component.literal("控制台无法确定玩家，请使用 quarantine listall 查看全部条目"));
+                return 0;
+            }
+            entries = store.entries(player.getUUID());
+        }
 
         if (entries.isEmpty()) {
-            context.getSource().sendSuccess(() -> Component.literal("暂存区为空"), false);
+            source.sendSuccess(() -> Component.literal("暂存区为空"), false);
             return Command.SINGLE_SUCCESS;
         }
 
@@ -153,7 +160,7 @@ public final class DmCommand {
                     .append(" | 物品=")
                     .append(entry.stacks().size());
         }
-        context.getSource().sendSuccess(() -> Component.literal(message.toString()), false);
+        source.sendSuccess(() -> Component.literal(message.toString()), false);
         return Command.SINGLE_SUCCESS;
     }
 
@@ -161,37 +168,63 @@ public final class DmCommand {
             CommandContext<CommandSourceStack> context,
             ContentPolicyService policy,
             boolean claim
-    ) throws CommandSyntaxException {
+    ) {
+        CommandSourceStack source = context.getSource();
         String id = StringArgumentType.getString(context, "id");
-        MinecraftServer server = context.getSource().getServer();
+        MinecraftServer server = source.getServer();
         QuarantineStore store = QuarantineStore.get(server);
         QuarantineStore.Entry entry = store.find(id);
         if (entry == null) {
-            context.getSource().sendFailure(Component.literal("找不到暂存条目 " + id));
+            source.sendFailure(Component.literal("找不到暂存条目 " + id));
             return 0;
         }
 
         ServerPlayer target;
         if (claim) {
-            target = context.getSource().getPlayerOrException();
+            ServerPlayer player = source.getPlayer();
+            if (player == null) {
+                source.sendFailure(Component.literal("控制台不能使用 claim，请使用 return 返还给条目归属玩家，或使用 destroy"));
+                return 0;
+            }
+            boolean ownEntry = entry.player().equals(player.getUUID());
+            if (!ownEntry && !hasAdmin(source)) {
+                if (entry.player().equals(QuarantineStore.SYSTEM_PLAYER)) {
+                    source.sendFailure(Component.literal("该系统条目需要管理员权限，请联系管理员领取或使用 quarantine destroy"));
+                } else {
+                    source.sendFailure(Component.literal("该条目属于其他玩家，只能由本人领取，或由管理员处理"));
+                }
+                return 0;
+            }
+            target = player;
         } else {
+            if (entry.player().equals(QuarantineStore.SYSTEM_PLAYER)) {
+                source.sendFailure(Component.literal("系统条目没有归属玩家，请使用 claim（需要管理员权限）或 destroy 处理"));
+                return 0;
+            }
             target = server.getPlayerList().getPlayer(entry.player());
         }
+
         if (target == null) {
-            context.getSource().sendFailure(Component.literal("目标玩家不在线，请用 claim 领取或等玩家上线"));
+            source.sendFailure(Component.literal("目标玩家不在线，请让本人使用 claim 领取或等玩家上线"));
             return 0;
         }
 
         int moved = store.giveTo(target, id, policy);
         if (moved == 0) {
-            context.getSource().sendFailure(Component.literal("背包已满或当前维度不允许该物品"));
+            source.sendFailure(Component.literal("背包已满或当前维度不允许该物品"));
             return 0;
         }
-        context.getSource().sendSuccess(
-                () -> Component.literal("已返还 " + moved + " 件物品给 " + target.getName().getString()),
+        boolean adminClaim = claim && !entry.player().equals(target.getUUID());
+        source.sendSuccess(
+                () -> Component.literal((adminClaim ? "管理员已领取 " : "已返还 ")
+                        + moved + " 件物品给 " + target.getName().getString()),
                 false
         );
         return Command.SINGLE_SUCCESS;
+    }
+
+    private static boolean hasAdmin(CommandSourceStack source) {
+        return source.permissions().hasPermission(new Permission.HasCommandLevel(PermissionLevel.byId(3)));
     }
 
     private static int destroyQuarantine(CommandContext<CommandSourceStack> context) {

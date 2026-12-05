@@ -48,10 +48,10 @@ public final class DimensionManagement {
         this.enderChestService.register();
 
         if (ModList.get().isLoaded("curios")) {
-            CuriosCompat.register();
+            CuriosCompat.register(contentPolicyService);
         }
         if (ModList.get().isLoaded("ftbquests")) {
-            FtbQuestsCompat.register(contentPolicyService);
+            FtbQuestsCompat.register(contentPolicyService, inventorySanitizer);
         }
 
         NeoForge.EVENT_BUS.addListener(this::onServerStarting);
@@ -62,6 +62,20 @@ public final class DimensionManagement {
         configService.reload();
         LOGGER.info("维度配置目录 {} 已加载 {} 个维度", configService.configDir(), configService.result().dimensions().size());
 
+        if (!configService.isSafeMode()) {
+            var invalidIds = configService.validateKnownContentIds(event.getServer().registryAccess());
+            if (!invalidIds.isEmpty()) {
+                invalidIds.forEach(LOGGER::error);
+                configService.enterSafeMode("注册表 ID 校验失败");
+            }
+        }
+
+        if (configService.isSafeMode()) {
+            LOGGER.error("配置处于安全模式，跳过数据包生成，避免空配置覆盖已有维度");
+            return;
+        }
+
+        // 坑：ServerStartingEvent 在数据包加载后，新维度要重启才生效。
         DatapackGenerator.GenerationResult generated = datapackService.generate(event.getServer());
         LOGGER.info("数据包生成完成，写入 {} 个维度到 {}，重启后生效", generated.generated(), generated.packDir());
         generated.errors().forEach(error -> LOGGER.warn("数据包生成错误: {}", error));

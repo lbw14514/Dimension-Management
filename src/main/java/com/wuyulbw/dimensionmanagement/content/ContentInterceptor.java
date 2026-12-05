@@ -7,6 +7,7 @@ import java.util.UUID;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.TriState;
 import net.minecraft.world.InteractionResult;
@@ -51,13 +52,21 @@ public final class ContentInterceptor {
         if (!(event.getLevel() instanceof Level level) || level.isClientSide()) {
             return;
         }
-        Identifier id = blockId(event.getPlacedBlock().getBlock());
-        if (!denied(level, id, ContentPolicyService.CATEGORY_BLOCKS)) {
+        Identifier placedId = blockId(event.getPlacedBlock().getBlock());
+        boolean placedDenied = denied(level, placedId, ContentPolicyService.CATEGORY_BLOCKS);
+
+        Player player = event.getEntity() instanceof Player source ? source : null;
+        Identifier mainId = player != null ? itemId(player.getMainHandItem()) : null;
+        Identifier offId = player != null ? itemId(player.getOffhandItem()) : null;
+        boolean mainDenied = player != null && denied(level, mainId, ContentPolicyService.CATEGORY_ITEMS);
+        boolean offDenied = player != null && denied(level, offId, ContentPolicyService.CATEGORY_ITEMS);
+
+        if (!placedDenied && !mainDenied && !offDenied) {
             return;
         }
         event.setCanceled(true);
-        if (event.getEntity() instanceof Player player) {
-            deny(player, id);
+        if (player != null) {
+            deny(player, placedDenied ? placedId : (mainDenied ? mainId : offId));
         }
     }
 
@@ -65,13 +74,17 @@ public final class ContentInterceptor {
         if (!(event.getLevel() instanceof Level level) || level.isClientSide()) {
             return;
         }
-        Identifier id = blockId(event.getState().getBlock());
-        if (!denied(level, id, ContentPolicyService.CATEGORY_BLOCKS)) {
+        Player player = event.getPlayer();
+        Identifier blockId = blockId(event.getState().getBlock());
+        Identifier heldId = player != null ? itemId(player.getMainHandItem()) : null;
+        boolean blockDenied = denied(level, blockId, ContentPolicyService.CATEGORY_BLOCKS);
+        boolean heldDenied = player != null && denied(level, heldId, ContentPolicyService.CATEGORY_ITEMS);
+        if (!blockDenied && !heldDenied) {
             return;
         }
         event.setCanceled(true);
         event.setNotifyClient(true);
-        deny(event.getPlayer(), id);
+        deny(player, blockDenied ? blockId : heldId);
     }
 
     private void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
@@ -111,6 +124,9 @@ public final class ContentInterceptor {
     }
 
     private void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
+        if (event.getLevel().isClientSide()) {
+            return;
+        }
         denyEntityInteraction(event.getLevel(), event.getEntity(), event.getTarget(), event.getItemStack());
         if (denied(event.getLevel(), entityId(event.getTarget()), ContentPolicyService.CATEGORY_ENTITIES)
                 || denied(event.getLevel(), itemId(event.getItemStack()), ContentPolicyService.CATEGORY_ITEMS)) {
@@ -120,6 +136,9 @@ public final class ContentInterceptor {
     }
 
     private void onEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
+        if (event.getLevel().isClientSide()) {
+            return;
+        }
         denyEntityInteraction(event.getLevel(), event.getEntity(), event.getTarget(), event.getItemStack());
         if (denied(event.getLevel(), entityId(event.getTarget()), ContentPolicyService.CATEGORY_ENTITIES)
                 || denied(event.getLevel(), itemId(event.getItemStack()), ContentPolicyService.CATEGORY_ITEMS)) {
@@ -159,11 +178,20 @@ public final class ContentInterceptor {
         if (level.isClientSide()) {
             return;
         }
-        event.getDrops().removeIf(drop -> denied(
-                level,
-                itemId(drop.getItem()),
-                ContentPolicyService.CATEGORY_ITEMS
-        ));
+        MinecraftServer server = level.getServer();
+        if (server == null) {
+            return;
+        }
+        QuarantineStore store = QuarantineStore.get(server);
+        Identifier dimension = level.dimension().identifier();
+        event.getDrops().removeIf(drop -> {
+            Identifier id = itemId(drop.getItem());
+            if (!denied(level, id, ContentPolicyService.CATEGORY_ITEMS)) {
+                return false;
+            }
+            store.quarantineSystem(dimension, drop.getItem().copy(), "drops");
+            return true;
+        });
     }
 
     private void onItemPickup(ItemEntityPickupEvent.Pre event) {

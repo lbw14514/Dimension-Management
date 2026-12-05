@@ -88,6 +88,10 @@ public final class InventorySanitizer {
     }
 
     private int sanitizeMenu(ServerPlayer player, AbstractContainerMenu menu, String reason) {
+        // 安全模式下策略不可信 不能据此移动玩家物品
+        if (policy.isSafeMode()) {
+            return 0;
+        }
         MinecraftServer server = player.level().getServer();
         if (server == null) {
             return 0;
@@ -97,9 +101,7 @@ public final class InventorySanitizer {
         int moved = 0;
 
         for (Slot slot : menu.slots) {
-            if (slot.container == player.getInventory()
-                    || slot instanceof ResultSlot
-                    || slot instanceof MerchantResultSlot) {
+            if (slot instanceof ResultSlot || slot instanceof MerchantResultSlot) {
                 continue;
             }
             ItemStack stack = slot.getItem();
@@ -110,14 +112,15 @@ public final class InventorySanitizer {
             if (id == null || policy.isAllowed(player.level(), id, ContentPolicyService.CATEGORY_ITEMS)) {
                 continue;
             }
+            boolean playerOwned = slot.container == player.getInventory();
+            Identifier sourceDimension = player.level().dimension().identifier();
             slot.set(ItemStack.EMPTY);
             slot.setChanged();
-            store.quarantine(
-                    player,
-                    player.level().dimension().identifier(),
-                    stack.copy(),
-                    reason
-            );
+            if (playerOwned) {
+                store.quarantine(player, sourceDimension, stack.copy(), reason);
+            } else {
+                store.quarantineSystem(sourceDimension, stack.copy(), reason);
+            }
             moved++;
         }
 
@@ -132,6 +135,9 @@ public final class InventorySanitizer {
     }
 
     public int sanitizeContainer(ServerPlayer player, Container container, String reason) {
+        if (policy.isSafeMode()) {
+            return 0;
+        }
         MinecraftServer server = player.level().getServer();
         if (server == null) {
             return 0;
@@ -140,6 +146,7 @@ public final class InventorySanitizer {
         QuarantineStore store = QuarantineStore.get(server);
         int moved = 0;
 
+        // 坑：只扫顶层槽位，潜影盒/背包里的嵌套容器不递归。
         for (int slot = 0; slot < container.getContainerSize(); slot++) {
             ItemStack stack = container.getItem(slot);
             if (stack.isEmpty()) {
@@ -166,6 +173,9 @@ public final class InventorySanitizer {
     }
 
     private void releaseAllowed(ServerPlayer player) {
+        if (policy.isSafeMode()) {
+            return;
+        }
         MinecraftServer server = player.level().getServer();
         if (server == null) {
             return;

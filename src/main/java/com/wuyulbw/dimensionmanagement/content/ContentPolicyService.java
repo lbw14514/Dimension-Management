@@ -17,8 +17,19 @@ public final class ContentPolicyService {
         this.configService = configService;
     }
 
+    public boolean isSafeMode() {
+        return configService.isSafeMode();
+    }
+
     public boolean isAllowed(Level level, Identifier id, String category) {
-        DimensionConfig config = configService.result().dimensions().get(level.dimension().identifier());
+        return isAllowed(level.dimension().identifier(), id, category);
+    }
+
+    boolean isAllowed(Identifier dimensionId, Identifier id, String category) {
+        if (configService.isSafeMode()) {
+            return false;
+        }
+        DimensionConfig config = configService.result().dimensions().get(dimensionId);
         return isAllowed(config, id, category);
     }
 

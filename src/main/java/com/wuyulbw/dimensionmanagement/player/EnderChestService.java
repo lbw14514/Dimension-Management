@@ -14,6 +14,7 @@ public final class EnderChestService {
         NeoForge.EVENT_BUS.addListener(this::onLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onChangedDimension);
+        NeoForge.EVENT_BUS.addListener(this::onClone);
     }
 
     private void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
@@ -49,6 +50,29 @@ public final class EnderChestService {
         }
     }
 
+    // 死亡复活和首次离开末地走 restoreFrom 而不是 PlayerChangedDimensionEvent
+    private void onClone(PlayerEvent.Clone event) {
+        if (!(event.getOriginal() instanceof ServerPlayer original) || !(event.getEntity() instanceof ServerPlayer target)) {
+            return;
+        }
+        MinecraftServer server = target.level().getServer();
+        if (server == null) {
+            return;
+        }
+
+        EnderChestStore store = EnderChestStore.get(server);
+        Identifier from = original.level().dimension().identifier();
+        Identifier to = target.level().dimension().identifier();
+        // restoreFrom 会让新旧玩家共用同一个末影箱对象，先把来源存成副本再覆盖目标
+        List<ItemStack> source = snapshot(original);
+        store.save(target.getUUID(), from, source);
+        if (store.contains(target.getUUID(), to)) {
+            apply(target, store.load(target.getUUID(), to));
+        } else {
+            clear(target);
+        }
+    }
+
     private void ensureLoaded(ServerPlayer player) {
         MinecraftServer server = player.level().getServer();
         if (server == null) {
@@ -64,6 +88,7 @@ public final class EnderChestService {
     }
 
     private void saveCurrent(ServerPlayer player, Identifier dimension) {
+        // 坑：SavedData 依赖自动保存，崩溃可能回滚一个保存周期。
         MinecraftServer server = player.level().getServer();
         if (server != null) {
             EnderChestStore.get(server).save(player.getUUID(), dimension, snapshot(player));
@@ -80,6 +105,7 @@ public final class EnderChestService {
     }
 
     private void apply(ServerPlayer player, List<ItemStack> stacks) {
+        // 坑：恢复末影箱不走内容策略，自动化模组可绕过菜单读取违禁物品。
         var inventory = player.getEnderChestInventory();
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             inventory.setItem(slot, slot < stacks.size() ? stacks.get(slot).copy() : ItemStack.EMPTY);
