@@ -14,6 +14,14 @@ public record ContentPolicy(
 ) {
     public record Resolution(Rule rule, boolean explicit) {
     }
+
+    public boolean isAllowAll() {
+        return defaultRule == Rule.ALLOW
+                && unknownRule == null
+                && !logUnknown
+                && mods.isEmpty()
+                && categories.isEmpty();
+    }
     public enum Rule {
         ALLOW,
         DENY;

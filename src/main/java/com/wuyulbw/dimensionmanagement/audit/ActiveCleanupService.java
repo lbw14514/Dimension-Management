@@ -307,7 +307,7 @@ public final class ActiveCleanupService {
         DimensionConfig config = configService.result().dimensions().get(
                 level.dimension().identifier()
         );
-        if (config == null) {
+        if (config == null || (config.content() != null && config.content().isAllowAll())) {
             return "off";
         }
         JsonElement cleanup = config.rules().get("cleanup");

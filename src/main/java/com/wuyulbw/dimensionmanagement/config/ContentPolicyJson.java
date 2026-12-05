@@ -40,7 +40,7 @@ public final class ContentPolicyJson {
                 errors
         );
         ContentPolicy.Rule unknownRule = null;
-        boolean logUnknown = true;
+        boolean logUnknown = defaultRule == ContentPolicy.Rule.DENY;
         JsonElement unknownElement = effective.get("unknown");
         if (unknownElement != null) {
             if (!isString(unknownElement)) {
