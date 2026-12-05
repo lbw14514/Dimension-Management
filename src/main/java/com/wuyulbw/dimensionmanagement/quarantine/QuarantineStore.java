@@ -291,8 +291,11 @@ public final class QuarantineStore extends SavedData {
     }
 
     public int releaseAllowed(ServerPlayer player, ContentPolicyService policy) {
-        return releaseAllowed(player.getUUID(), player.getInventory(),
-                itemId -> policy.isAllowed(player.level(), itemId, ContentPolicyService.CATEGORY_ITEMS));
+        int released = 0;
+        for (Entry entry : List.copyOf(entries(player.getUUID()))) {
+            released += giveTo(player, entry.id(), policy);
+        }
+        return released;
     }
 
     int releaseAllowed(UUID playerId, Inventory inventory, Predicate<Identifier> allowed) {

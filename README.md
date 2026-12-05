@@ -565,7 +565,7 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - `/dm reload` 会重新校验内容 ID 和重载规则，但不重建世界生成数据包。
 - 暂存区窗口 GUI 每页 8 条；GUI 和点击操作未实机验证。
 - 暂存区审计日志在 `<world>/dimension-management/audit/quarantine.log`，每条同步写，超过 5MB 归档；只记录物品 ID 和数量，不记录完整组件 NBT。
-- 暂存区返还/领取/转移有 WAL 和 sidecar；自动返还和自动入仓仍未做完整事务。
+- 暂存区返还/领取/转移和自动返还有 WAL 和 sidecar；自动入仓仍不是完整事务。
 - 原始 NBT 保留是保守策略：编码失败时不覆盖旧 sidecar，不静默删除；受物品 codec 限制，不能保证恢复所有未知组件。
 - FTB Quests 现在是发放前取消；没有装 FTB 做实机验证。
 - 掉落物审计和主动清理已接 ItemEntity；没有实机验证。
