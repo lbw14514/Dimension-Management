@@ -1,0 +1,596 @@
+# Dimension Management
+
+一个把原版和模组维度收进同一套外部配置的 NeoForge 模组，目标是统一管理维度生成、维度规则、内容策略、传送和数据隔离。
+
+> **免责声明**
+>
+> 这不是 Mojang、NeoForge 或 Waystones 的官方项目，与它们没有隶属关系。
+>
+> 当前仓库只有设计文档，还没有可运行实现。不要把这个项目当成已经发布的模组，也不要在生产存档里直接试。
+>
+> 任何维度配置、世界生成或玩家状态相关的改动，动手前先备份存档。改 `min_y`、`height`、维度类型、覆盖模组维度这几类操作有明确的数据损坏风险。
+
+**作者** 雾雨卢本伟  
+**目标版本** Minecraft 26.1.2 / NeoForge 26.1.2.x / Java 25  
+**当前状态** 可行性分析完成，代码未开始
+
+| 项目 | 状态 |
+|---|---|
+| 可行性分析 | 已完成 |
+| 设计文档 | 当前 README |
+| 设计默认值 | 已确认 2026-12-05 |
+| 代码实现 | 未开始 |
+| 可下载构建 | 无 |
+| 许可证 | 未定，发布前补 LICENSE |
+
+---
+
+# 第一部分 普通使用者
+
+## 这个模组解决什么
+
+原版维度、模组维度、世界生成参数、维度规则、内容限制、传送方式分散在各处。这个模组想把它们收进一套 JSON 配置里，让你用外部编辑器逐维度修改，而不是每次翻模组配置或改数据包。
+
+它适合：
+
+- 整合包作者想统一管理几十个维度
+- 服务器管理员想给不同维度设置不同规则
+- 想在不卸载模组的前提下限制某些内容出现在某些维度
+- 想用 Waystones 做跨维度传送，同时控制哪些方向能走
+
+它不适合：
+
+- 想在一个维度里真正卸载某个模组
+- 想让每个维度拥有完全独立的模组环境
+- 想不改客户端就隐藏创造物品栏和 JEI 内容
+
+## 能做什么
+
+| 功能 | 说明 | 状态 |
+|---|---|---|
+| 维度清单 | 列出原版维度、数据包维度和模组维度 | 规划 |
+| 外部 JSON 配置 | 一个维度一个文件，支持外部编辑器 | 规划 |
+| 逐维度生成器 | noise、flat、debug，指定生物群系源和噪声设置 | 规划 |
+| 逐维度维度类型 | 天空、光照、高度、传送坐标比例、环境属性 | 规划 |
+| 逐维度种子 | 通过 `LevelStem.seedOverride` 或 `neoforge:seed_override` | 规划 |
+| 逐维度刷怪规则 | 怪物、动物、巡逻、幻翼、流浪商人 | 规划 |
+| 逐维度游戏模式 | 进入时继承、给默认值或强制设置 | 规划 |
+| 逐维度游戏规则 | 单独分支，JSON 配置加 GUI | 规划 |
+| 逐维度难度 | 单独分支，先做逻辑难度，再做原版难度重定向 | 规划 |
+| 内容策略 | 模组级默认加单条目覆盖，单条目优先，未知内容默认拒绝并记录 | 规划 |
+| 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和转移 | 规划 |
+| 内容审计 | 事件触发加定期分批，扫描容器、实体背包和方块实体 | 规划 |
+| 主动清理 | 区块加载时清理违规方块和实体，作为兜底 | 规划 |
+| 传送 | 命令传送、传送门策略、Waystones 集成 | 规划 |
+| 数据隔离 | 26.1 原生逐维度区块、实体、POI、SavedData | 原生支持 |
+| 玩家状态隔离 | 首版隔离背包、快捷栏、副手、盔甲、经验、生命、饥饿、药水效果、饰品栏、末影箱 | 规划 |
+
+## 不能做什么
+
+**这不是真正的模组隔离 而是内容策略。**
+
+NeoForge 的注册表是全局的。方块、物品、实体、生物群系、配方、结构在启动时注册一次 世界加载前冻结。没有“每个维度一套注册表” 也没有“每个世界重新加载模组”。
+
+本模组不删除注册表内容 只控制某个维度里什么能出现 什么能被使用。采用“入口拦截 + 维度切换检查 + 隔离仓库 + 审计 + 清理”的最终一致性方案。已知违禁内容在主路径拦截 漏掉的由审计和清理兜底。
+
+明确不做：
+
+- 从注册表里删除某个模组的内容
+- 按维度隐藏创造模式物品栏、JEI、REI、EMI
+- 阻止客户端自定义按键打开模组界面
+- 在一个进程里给每个维度装载不同模组
+- 保证所有入口绝对拦截
+- 隔离模组内部的全局网络、任务数据和静态状态
+
+需要注意：
+
+- 未勾选的模组代码仍然全局加载 只是它的内容在限制维度里被拦截
+- 已经生成但无法解析的内容默认保留并记录 不自动删除
+- 科技网络只有在维度内存在相关方块、物品或跨维度连接时才可能形成 所以入口检查和跨维度检查很重要
+- 真要做到“每个维度不同模组” 只能拆成多个服务器实例 再挂 Velocity 或 BungeeCord 做跨服传送 那不是单个模组能解决的问题
+
+## 内容控制兜底机制
+
+白名单默认拒绝 模组级规则决定一个模组整体是否出现 单条目规则可以覆盖模组级规则。单条目优先级更高 同一个条目同时命中允许和拒绝时拒绝优先。
+
+控制分五层：
+
+1. 入口拦截：放置、使用、合成、掉落、交易、任务奖励、拾取、容器转移、漏斗和管道、自动合成、发射器、物品展示框、盔甲架。
+2. 维度切换检查：检查背包、快捷栏、副手、盔甲栏、末影箱、饰品栏、嵌套容器、宠物和坐骑背包。
+3. 隔离仓库：违禁物品暂存到独立仓库 不删除。仓库按玩家、来源维度、进入时间记录 不属于任何维度。
+4. 定期审计：事件触发加定期分批审计 检查容器、方块实体、实体背包、掉落物等可能绕过入口的位置 每 tick 有预算 超出延后。
+5. 主动清理：区块加载时清理违规方块和实体 作为兜底 不替代生成阶段过滤。清理前尽可能记录方块数据、能量和流体 无法安全提取时记录警告。
+
+隔离仓库规则：
+
+- 仓库数据永久保存 直到管理员销毁或按规则返还
+- 玩家离开限制维度后 按目标维度的规则自动返还
+- 目标维度也不允许时 继续暂存 不强制返还
+- 管理员可以查看、转移、返还、销毁 所有操作留日志
+- 限制维度内不能从仓库取回被禁物品
+- 背包满时有溢出策略 不能把物品丢在地上
+- 死亡、退出、崩溃、传送失败都要保证仓库不复制不丢失
+
+未知内容策略：
+
+- 配置里写错的注册表 ID 在加载时报错 不静默忽略
+- 运行时遇到无法解析的物品或命名空间 默认拒绝并记录
+- 无法判断归属的原始 NBT 和位置要保留 不删除
+- 已知但未授权的物品走隔离仓库
+- 审计发现的问题写入报告 管理员可以按报告处理
+
+这套机制的目标是“最终一致” 不是“每个入口都绝对拦截”。验收时至少保证：已知违禁内容不能直接使用或放置；进入限制维度后携带的违禁内容被冻结；漏掉的入口能在区块加载或审计中被发现。
+
+## 安装
+
+当前没有发布文件，下面写的是发布后的预期流程。
+
+1. 安装 Minecraft 26.1.2 和 NeoForge 26.1.2.x。
+2. 把模组 jar 放进 `mods/`。
+3. 可选安装 Waystones 26.1.2.9 或更高版本。
+4. 首次启动生成 `config/dimension-management/`。
+5. 关闭服务器，编辑维度配置。
+6. 启动服务器，用 `/dm validate` 检查配置。
+7. 新建世界或按提示重启。
+
+不要在不备份的情况下直接改已有世界的维度高度或维度类型。
+
+## 新建世界
+
+计划提供两种方式：
+
+- 单人游戏：自定义世界创建界面，逐维度选生成器、维度类型、种子和规则。
+- 专用服务器：用配置生成世界预设，或者通过 `level-type` 指定预设。
+
+需要提前知道的边界：
+
+- 生成器、维度类型、种子可以逐维度配置。
+- 结构生成开关首版不做逐维度，后续用 Mixin 在结构生成入口拦截。
+- 游戏模式本质是玩家状态，逐维度做“进入时应用”或“首次进入给默认值”。
+- 难度和游戏规则单独开分支做，JSON 配置加 GUI。难点是重定向原版全局读取，不是界面本身。
+- 世界创建时冻结 worldgen profile，之后改 JSON 默认只影响新世界或新维度。
+
+## 配置文件
+
+计划目录：
+
+```text
+config/dimension-management/
+  config.json
+  schema.json
+  _defaults.json
+  dimensions/
+    minecraft/
+      overworld.json
+      the_nether.json
+      the_end.json
+    dimensionmanagement/
+      sky_realm.json
+```
+
+每个维度一个文件，文件名对应维度 ID。比如 `dimensionmanagement:sky_realm` 放在：
+
+```text
+config/dimension-management/dimensions/dimensionmanagement/sky_realm.json
+```
+
+最小示例：
+
+```json
+{
+  "$schema": "../../schema.json",
+  "schema_version": 1,
+  "id": "dimensionmanagement:sky_realm",
+  "display_name": "Sky Realm",
+  "enabled": true,
+  "source": "managed",
+  "override": false,
+
+  "dimension_type": {
+    "preset": "minecraft:overworld",
+    "overrides": {
+      "has_skylight": true,
+      "has_ceiling": false,
+      "has_fixed_time": false,
+      "ambient_light": 0.1,
+      "coordinate_scale": 1.0,
+      "min_y": -64,
+      "height": 384,
+      "logical_height": 384,
+      "skybox": "overworld",
+      "default_clock": "minecraft:overworld",
+      "timelines": "#minecraft:in_overworld",
+      "attributes": {
+        "minecraft:gameplay/water_evaporates": false,
+        "minecraft:gameplay/respawn_anchor_works": false,
+        "minecraft:gameplay/can_start_raid": false,
+        "minecraft:gameplay/bed_rule": {
+          "can_sleep": "when_dark",
+          "can_set_spawn": "always",
+          "explodes": false
+        }
+      }
+    }
+  },
+
+  "generator": {
+    "type": "minecraft:noise",
+    "settings": "minecraft:overworld",
+    "biome_source": {
+      "type": "minecraft:multi_noise",
+      "preset": "minecraft:overworld"
+    }
+  },
+
+  "seed": null,
+
+  "rules": {
+    "gamemode": {
+      "mode": "forced",
+      "value": "adventure"
+    },
+    "difficulty": "inherit",
+    "spawn": {
+      "monsters": true,
+      "animals": true,
+      "patrols": false,
+      "phantoms": false,
+      "wandering_trader": false
+    },
+    "gamerules": {
+      "keep_inventory": true,
+      "advance_time": true
+    }
+  },
+
+  "content": {
+    "default": "deny",
+    "unknown": "deny_and_log",
+    "mods": {
+      "create": "allow",
+      "somemod": "deny",
+      "minecraft": "allow"
+    },
+    "blocks": {
+      "allow": [],
+      "deny": ["create:mechanical_press"]
+    },
+    "items": {
+      "allow": ["somemod:special_item"],
+      "deny": []
+    },
+    "entities": {
+      "allow": [],
+      "deny": []
+    },
+    "recipes": {
+      "allow": [],
+      "deny": []
+    },
+    "structures": {
+      "allow": [],
+      "deny": ["minecraft:village_*"]
+    },
+    "loot": {
+      "allow": [],
+      "deny": []
+    },
+    "features": {
+      "allow": [],
+      "deny": []
+    }
+  },
+
+  "isolation": {
+    "player_state": "per_dimension",
+    "inventory": "per_dimension",
+    "hotbar": "per_dimension",
+    "offhand": "per_dimension",
+    "armor": "per_dimension",
+    "xp": "per_dimension",
+    "health": "per_dimension",
+    "hunger": "per_dimension",
+    "effects": "per_dimension",
+    "curios": "per_dimension",
+    "ender_chest": "per_dimension",
+    "advancements": "shared",
+    "statistics": "shared",
+    "scoreboard": "global",
+    "saved_data": "per_dimension"
+  },
+
+  "travel": {
+    "allow_incoming": true,
+    "allow_outgoing": true,
+    "waystones": true,
+    "portals": {
+      "nether": false,
+      "end": false
+    },
+    "commands": true
+  }
+}
+```
+
+匹配规则：
+
+1. 同一个条目同时命中 `allow` 和 `deny` 时 `deny` 优先。
+2. 单条目 `allow` 和 `deny` 优先于 `mods` 的模组级规则。
+3. `mods` 按命名空间匹配整个模组。
+4. 最后落到 `default` 默认规则，默认 `deny`。
+5. 配置里写错的未知注册表 ID 在加载时报错。
+6. 运行时遇到无法解析的物品或命名空间，按 `unknown` 处理：拒绝并记录，不删除原始 NBT。
+
+例子里的含义：
+
+- `create` 整个模组允许，但 `create:mechanical_press` 单条目拒绝。
+- `somemod` 整个模组拒绝，但 `somemod:special_item` 单条目允许。
+- 没写到的模组和条目默认拒绝并记录。
+- 通配符先只支持 `namespace:*` 和 `*`。
+- 标签用 `#namespace:tag`。
+
+## 命令
+
+命令名还没定，先按 `/dm` 设计：
+
+| 命令 | 作用 |
+|---|---|
+| `/dm list` | 列出所有维度和实际生效的生成器 |
+| `/dm validate` | 只校验配置，不应用 |
+| `/dm reload` | 重载策略和规则，不重载世界生成 |
+| `/dm dump` | 输出解析后的配置和生成的数据包 |
+| `/dm audit` | 输出兼容性和内容审计报告 |
+| `/dm tp <dimension>` | 传送到指定维度 |
+| `/dm quarantine list <player>` | 查看隔离仓库 |
+| `/dm quarantine return <player> <id>` | 返还指定暂存物品 |
+| `/dm quarantine transfer <player> <id>` | 转移暂存物品 |
+| `/dm quarantine destroy <player> <id>` | 销毁暂存物品，需要二次确认 |
+| `/dm safe-mode` | 关闭策略和 mixin，只保留维度注册 |
+
+改世界生成、维度类型、种子后，通常需要重启或新建世界。不要指望 `/dm reload` 原地换地形。
+
+## Waystones
+
+计划兼容 Waystones 26.1.2.9 或更高版本。
+
+集成方式：
+
+- 过滤 Waystones 目标列表
+- 服务端硬校验，不能只靠界面
+- 传送成功后切换玩家状态
+- 传送失败时回滚
+- 支持 `allow_incoming`、`allow_outgoing` 和逐维度 `waystones` 开关
+
+Waystones 不在时，模组自己提供命令传送和基础传送门策略。
+
+## 数据隔离
+
+26.1 已经把每个维度的区块、实体、POI 和部分数据放到：
+
+```text
+<world>/dimensions/<namespace>/<path>/
+```
+
+每个维度有自己的 `data/`。`level.getDataStorage()` 是逐维度的，`server.getDataStorage()` 是服务器共享的。
+
+这意味着：
+
+- 区块、实体、POI：天然隔离
+- 模组自定义逐维度 SavedData：可以隔离
+- 计分板、游戏规则、天气、部分时钟数据：仍然服务器级
+- 首版玩家状态：背包、快捷栏、副手、盔甲栏、经验、生命、饥饿、药水效果、饰品栏、末影箱逐维度隔离
+- 进度、统计、计分板：全局共享
+- 隔离仓库：独立数据 不属于任何维度
+
+新世界默认启用玩家状态隔离。旧世界首次启用前必须备份并做迁移测试。死亡、退出、崩溃、传送失败都要纳入状态恢复测试。饰品栏和末影箱需要按能力或模组接口适配 不能只遍历原版槽位。
+
+## 安全建议
+
+- 改维度高度、维度类型、覆盖模组维度前先备份。
+- 新配置先在测试世界跑一遍。
+- 不要在服务器高峰期重载大量维度配置。
+- 覆盖模组维度默认关闭，开启后记录 lockfile 和哈希。
+- 新世界默认启用玩家状态隔离，旧世界首次启用前必须备份并做迁移测试。
+- 主动清理和审计先在小范围测试，确认每 tick 预算。
+
+## 常见问题
+
+**能在某个维度禁用 Create 吗**
+
+可以按整个模组或单个条目禁用。模组代码仍然全局加载，只是 Create 的内容在限制维度里被入口拦截、隔离和审计。不能把 Create 从游戏里卸载，也不负责隐藏创造物品栏和 JEI。
+
+**被禁物品会被直接删除吗**
+
+不会。默认进入隔离仓库，离开限制维度后按目标维度规则返还。管理员可以查看、转移、返还或销毁，所有操作留日志。
+
+**会坏存档吗**
+
+世界创建时会冻结一份 worldgen profile。之后修改 JSON 默认只影响新世界或新维度，不会去改旧世界的维度高度和类型。强行把新配置套到旧世界，或者覆盖模组维度，仍然有明确风险。先备份。
+
+**支持 Fabric 吗**
+
+不支持。目标只有 NeoForge 26.1.2.x。
+
+**支持 26.2 或 26.3 吗**
+
+先锁 26.1.2。跨小版本 API 会变，不能混用。
+
+**必须装 Waystones 吗**
+
+不必须。装了才能用 Waystones 的传送点和过滤功能。
+
+**能热加维度吗**
+
+静态维度建议重启或新建世界。运行时动态维度计划用 Infiniverse，但客户端命令补全可能需要重连。
+
+## 路线图
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| M0 技术验证 | 枚举维度、读配置、生成两个维度、传送、Waystones 过滤 | 未开始 |
+| M1 Alpha | 逐维度生成器、种子、刷怪、游戏模式、内容策略、隔离仓库、审计、清理、世界生成过滤 | 未开始 |
+| M2 Beta | 玩家状态首版、逐维度难度和游戏规则分支、模组维度覆盖、世界创建界面 | 未开始 |
+| 后续 | 运行时增删维度、客户端兼容、更多模组适配 | 未开始 |
+
+---
+
+# 第二部分 开发者
+
+## 技术路线
+
+| 模块 | 方案 |
+|---|---|
+| 维度注册 | 标准数据包 `dimension_type`、`dimension`、`world_preset` |
+| 运行时维度 | Infiniverse 26.1.0.1，MIT，`InfiniverseAPI` |
+| 世界创建 | `WorldDimensions` + 自定义 `PresetEditor` + `RegisterPresetEditorsEvent` |
+| 内容策略 | 白名单加单条目覆盖，NeoForge 事件加必要 mixin，不碰注册表删除 |
+| 隔离仓库 | 服务器级独立 `SavedData`，按玩家、来源维度和时间记录 |
+| 内容审计 | 事件触发加定期分批，区块节调色板跳过，每 tick 预算 |
+| 主动清理 | 区块加载队列，先记录方块数据、能量和流体，提取库存，再删方块和实体 |
+| 存档隔离 | 26.1 原生逐维度目录，`level.getDataStorage()` |
+| 玩家状态 | 首版状态桶，NBT 原子写入，覆盖背包、快捷栏、副手、盔甲、经验、生命、饥饿、药水效果、饰品栏、末影箱 |
+| 传送 | 命令、传送门、Waystones API |
+| 配置 | Gson + 手写校验 + JSON Schema |
+| 测试 | GameTest + 专用服务器集成测试 + CI |
+
+## 26.1.2 关键变化
+
+- 数据包格式 101.1。
+- 世界存储改为 `dimensions/<namespace>/<path>`。
+- `DimensionType` 使用 `attributes`、`skybox`、`cardinal_light`、`has_fixed_time`、`timelines`、`default_clock`。
+- 旧字段 `ultrawarm`、`natural`、`effects`、`fixed_time` 不要再用。
+- `ResourceLocation` 改名为 `Identifier`。
+- `LevelStem` 增加 `seedOverride`，NeoForge 增加 `neoforge:seed_override`。
+- 非主世界 `ServerLevel` 使用 `DerivedLevelData` 转发部分世界数据，逐维度难度、时间、游戏模式需要额外处理。
+- 游戏规则默认是服务器级，逐维度规则要自己维护。
+- 26.1 起不少游戏规则 ID 改成 snake_case，配置里不要写旧名字。
+
+## 计划的项目结构
+
+```text
+src/main/java/.../dimensionmanagement/
+  DimensionManagement.java
+  config/
+    ConfigLoader.java
+    DimensionSpec.java
+    ConfigValidator.java
+  datapack/
+    DatapackGenerator.java
+    DimensionTypeWriter.java
+    WorldPresetWriter.java
+  catalog/
+    DimensionCatalog.java
+    ModCatalog.java
+  runtime/
+    InfiniverseAdapter.java
+  teleport/
+    TeleportService.java
+    WaystonesCompat.java
+  policy/
+    ContentPolicyEngine.java
+    SpawnPolicy.java
+    WorldgenPolicy.java
+  quarantine/
+    QuarantineStore.java
+  audit/
+    AuditService.java
+    ChunkCleaner.java
+  player/
+    PlayerStateStore.java
+  command/
+    DmCommand.java
+  mixin/
+    ...
+src/main/resources/
+  dimensionmanagement.mixins.json
+  data/dimensionmanagement/...
+  assets/dimensionmanagement/lang/...
+```
+
+## 构建和测试
+
+Gradle 在本机要避免守护进程占用管道。
+
+构建：
+
+```powershell
+.\gradlew.bat build --console=plain --no-daemon *> build.log
+Get-Content -LiteralPath build.log -Tail 80
+.\gradlew.bat --stop
+```
+
+跑服务器：
+
+```powershell
+.\gradlew.bat runServer --console=plain --no-daemon *> runserver.log
+Get-Content -LiteralPath runserver.log -Tail 80
+.\gradlew.bat --stop
+```
+
+跑客户端：
+
+```powershell
+.\gradlew.bat runClient --console=plain --no-daemon *> runclient.log
+Get-Content -LiteralPath runclient.log -Tail 80
+.\gradlew.bat --stop
+```
+
+构建日志和运行日志只用于本地排查，不要提交进仓库。
+
+## 依赖
+
+| 依赖 | 用途 | 说明 |
+|---|---|---|
+| NeoForge 26.1.2.x | 模组加载器 | 固定小版本，不跨版本混用 |
+| Infiniverse 26.1.0.1 | 运行时维度 | MIT，要求 NeoForge 26.1.0.17-beta 以上 |
+| Waystones 26.1.2.9+ | 传送兼容 | 可选，`compileOnly`，不打包 |
+| Gson | JSON 配置 | Minecraft 自带 |
+| Mixin | 拦截原版逻辑 | NeoForge 自带 |
+| GameTest | 自动化测试 | 进 CI |
+
+## 兼容性风险
+
+| 类型 | 风险 | 策略 |
+|---|---|---|
+| 世界生成大改 | 生物群系修改器和结构全局注册，逐维度过滤可能生成异常 | 自定义维度生成过滤后的 JSON；原版和模组维度用 mixin；逐结构测试 |
+| 科技和物流 | 全局网络、全局 SavedData、跨维度传输 | 不承诺隔离；做兼容列表；必要时禁止跨维度物品 |
+| 维度传送模组 | 硬编码传送门和维度假设 | 默认不覆盖；单独适配；回归 Boss 和进度 |
+| 任务和奖励模组 | 全局任务界面、奖励发放、团队数据 | 奖励入口做适配；漏掉的靠审计；任务 UI 不在范围 |
+| 跨维度存储 | AE2、Refined Storage、EnderStorage 等 | 限制维度外仍可能访问内容；禁止相关方块和物品或列入兼容清单 |
+| 自定义容器和饰品 | 背包、饰品、工具带、宠物背包 | 能力或 API 适配加审计；不能只遍历原版槽位 |
+| 玩家状态模组 | 饰品、背包、墓碑、灵魂绑定 | 首版逐维度隔离；需要适配；崩溃和死亡测试 |
+| 无法通用适配 | 自定义注册表、全局静态状态、异步网络 | 单独兼容清单；提供开关和 safe mode；不承诺通用修复 |
+| 地图和小地图 | 客户端行为，服务端改不了 | 文档说明；可选客户端兼容 |
+| 性能模组 | Mixin 冲突 | 客户端和服务端都测；提供 safe mode |
+| 权限和经济 | 传送和状态切换被事件顺序影响 | 测权限节点和事件顺序 |
+| 旧版本模组 | 1.21.11 及以前不能直接跑 | 只支持 26.1.2 构建 |
+
+## 开发约定
+
+- 一个提交一个主题，不跨包，不超过 10 个文件。
+- 注释只写为什么，用中文短句。
+- 不提交记忆文件、临时脚本、日志、截图、缓存、构建产物。
+- 新依赖写清用途，版本 pin 死。
+- 借用代码保留原署名，自己新增的统一署雾雨卢本伟。
+- 改 native、构建或 mixin 要写清影响范围和回退路径。
+- 测试简短，一条用例只验一件事。
+- 状态恢复测试覆盖死亡、退出、崩溃、传送失败和 `keepInventory`。
+- 审计和清理必须有每 tick 预算，并做 TPS 回归。
+- 无法通用适配的模组单独列入兼容性清单，不承诺通用修复。
+- 进 CI 跑不过不许合。
+
+## 参考
+
+- [Minecraft 26.1 官方更新日志](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-1)
+- [NeoForge 1.21.11 -> 26.1 迁移说明](https://docs.neoforged.net/primer/docs/26.1/)
+- [NeoForge 26.1.2 Javadoc：LevelStem](https://lexxie.dev/neoforge/26.1/net/minecraft/world/level/dimension/LevelStem.html)
+- [NeoForge 26.1.2 Javadoc：WorldDimensions](https://lexxie.dev/neoforge/26.1/net/minecraft/world/level/levelgen/WorldDimensions.html)
+- [Minecraft Wiki：Dimension type](https://minecraft.wiki/w/Dimension_type)
+- [Minecraft Wiki：Environment attribute](https://minecraft.wiki/w/Environment_attribute)
+- [Infiniverse GitHub](https://github.com/Commoble/infiniverse)
+- [Waystones 26.1 开发者 API](https://mods.twelveiterations.com/minecraft/waystones/26.1/guides/api)
+- [Waystones 26.1 warp rules](https://mods.twelveiterations.com/minecraft/waystones/26.1/guides/warp-rules)
+
+---
+
+当前 README 是设计稿，不是发布说明。代码落地后要补安装截图、实际配置字段、命令权限、已知兼容列表和许可证。
