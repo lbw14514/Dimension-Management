@@ -6,7 +6,7 @@
 >
 > 这不是 Mojang、NeoForge 或 Waystones 的官方项目，和它们没有隶属关系。
 >
-> 当前是 `0.1.0-alpha.4` 测试版，只适合测试和备份过的存档。任何维度、世界生成、玩家状态相关改动，动手前先备份。
+> 当前是 `0.1.0-alpha.5` 测试版，只适合测试和备份过的存档。任何维度、世界生成、玩家状态相关改动，动手前先备份。
 >
 > 改 `min_y`、`height`、维度类型、覆盖模组维度这几类操作有明确的数据损坏风险。
 
@@ -46,7 +46,7 @@ config/dimension-management/runtime-dimensions.json
 1. 备份世界。
 2. 安装 Minecraft 26.1.2 和 NeoForge 26.1.2.130 或同小版本。
 3. 安装 Java 25。
-4. 把 `dimensionmanagement-0.1.0-alpha.4.jar` 放进 `mods/`。
+4. 把 `dimensionmanagement-0.1.0-alpha.5.jar` 放进 `mods/`。
 5. 启动一次服务器，生成 `config/dimension-management/runtime-dimensions.json`。
 6. 改配置或用 `dmui.exe` 编辑。
 7. 重启服务器。
@@ -57,7 +57,7 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
 
 1. 服务端先启动一次，生成运行时配置。
 2. 打开 `dmui.exe`，选择 `config/dimension-management/runtime-dimensions.json`。
-3. 改维度、生成器、规则、内容策略。
+3. 改世界类型、维度类型、游戏模式、结构和种子；生成器和内容策略在高级/独立窗口里。
 4. 保存，把文件放回服务端同一位置。
 5. 重启服务器，或先 `/dm validate` 再 `/dm reload`。
 

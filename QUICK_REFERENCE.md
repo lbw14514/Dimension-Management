@@ -1,11 +1,11 @@
 # Dimension Management 速查表
 
-适用于 `0.1.0-alpha.4`，Minecraft 26.1.2 / NeoForge 26.1.2.130 / Java 25。
+适用于 `0.1.0-alpha.5`，Minecraft 26.1.2 / NeoForge 26.1.2.130 / Java 25。
 
 ## 1. 安装和第一次启动
 
 1. 备份世界。
-2. 把 `dimensionmanagement-0.1.0-alpha.4.jar` 放进服务端 `mods/`。
+2. 把 `dimensionmanagement-0.1.0-alpha.5.jar` 放进服务端 `mods/`。
 3. 启动一次，生成：
    ```text
    config/dimension-management/runtime-dimensions.json
@@ -20,11 +20,12 @@
 1. 服务端启动一次，生成运行时配置。
 2. 打开 `dmui.exe`。
 3. 选择 `runtime-dimensions.json`。
-4. 主界面改维度开关、来源、种子、维度类型、世界预设、生成器。
-5. `生成器…` 改 noise / flat / debug / 高级 JSON。
-6. `规则/难度` 改难度、游戏模式、刷怪、时间、天气、清理、游戏规则。
-7. 保存。
-8. 服务端 `/dm validate`，再 `/dm reload`；世界生成改动需要 `/dm build` 和重启。
+4. 主界面选世界类型（正常/超平坦/放大化等）、维度类型（主世界/末地/模组类型）、游戏模式、结构和种子。
+5. `高级选项` 展开来源、维度类型模式、世界预设、生成器和群系。
+6. `内容策略` 按模组/物品/方块/实体勾选；列表来自服务端扫描。
+7. `规则/难度` 改难度、刷怪、时间、天气、清理、游戏规则。
+8. 保存。
+9. 服务端 `/dm validate`，再 `/dm reload`；世界生成改动需要 `/dm build` 和重启。
 
 编辑器的 `server` 段是服务端启动时刷新的，不要依赖界面里改这部分。
 

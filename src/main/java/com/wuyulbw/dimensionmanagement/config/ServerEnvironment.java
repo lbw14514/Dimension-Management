@@ -28,6 +28,12 @@ public record ServerEnvironment(
         List<String> noiseSettings,
         List<String> biomePresets,
         List<String> worldPresets,
+        List<String> items,
+        List<String> blocks,
+        List<String> entities,
+        List<String> structures,
+        List<String> features,
+        List<String> biomes,
         List<ExistingDimension> existingDimensions,
         List<GameruleEntry> gamerules
 ) {
@@ -65,6 +71,18 @@ public record ServerEnvironment(
                 .keySet().stream().map(Identifier::toString).sorted().toList();
         List<String> worldPresets = access.lookupOrThrow(Registries.WORLD_PRESET)
                 .keySet().stream().map(Identifier::toString).sorted().toList();
+        List<String> items = BuiltInRegistries.ITEM.keySet().stream()
+                .map(Identifier::toString).sorted().toList();
+        List<String> blocks = BuiltInRegistries.BLOCK.keySet().stream()
+                .map(Identifier::toString).sorted().toList();
+        List<String> entities = BuiltInRegistries.ENTITY_TYPE.keySet().stream()
+                .map(Identifier::toString).sorted().toList();
+        List<String> structures = access.lookupOrThrow(Registries.STRUCTURE)
+                .keySet().stream().map(Identifier::toString).sorted().toList();
+        List<String> features = access.lookupOrThrow(Registries.FEATURE)
+                .keySet().stream().map(Identifier::toString).sorted().toList();
+        List<String> biomes = access.lookupOrThrow(Registries.BIOME)
+                .keySet().stream().map(Identifier::toString).sorted().toList();
 
         Registry<LevelStem> stems = access.lookupOrThrow(Registries.LEVEL_STEM);
         Set<Identifier> loaded = server.levelKeys().stream()
@@ -97,6 +115,12 @@ public record ServerEnvironment(
                 noiseSettings,
                 biomePresets,
                 worldPresets,
+                items,
+                blocks,
+                entities,
+                structures,
+                features,
+                biomes,
                 existingDimensions,
                 gamerules
         );
@@ -121,6 +145,12 @@ public record ServerEnvironment(
         json.add("noise_settings", strings(noiseSettings));
         json.add("biome_presets", strings(biomePresets));
         json.add("world_presets", strings(worldPresets));
+        json.add("items", strings(items));
+        json.add("blocks", strings(blocks));
+        json.add("entities", strings(entities));
+        json.add("structures", strings(structures));
+        json.add("features", strings(features));
+        json.add("biomes", strings(biomes));
 
         JsonArray existingArray = new JsonArray();
         for (ExistingDimension dimension : existingDimensions) {
