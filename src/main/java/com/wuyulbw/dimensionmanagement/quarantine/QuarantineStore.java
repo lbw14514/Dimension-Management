@@ -84,6 +84,7 @@ public final class QuarantineStore extends SavedData {
         }
         Path file = sidecarFile();
         if (!Files.isRegularFile(file)) {
+            QuarantineJournal.reconcile(server, this);
             return;
         }
         try {
@@ -91,6 +92,7 @@ public final class QuarantineStore extends SavedData {
             QuarantineStore loaded = CODEC.parse(NbtOps.INSTANCE, root).result().orElse(null);
             if (loaded == null) {
                 DimensionManagement.LOGGER.warn("暂存区 sidecar 解析失败，保留 SavedData: {}", file);
+                QuarantineJournal.reconcile(server, this);
                 return;
             }
             entries.clear();
@@ -99,6 +101,7 @@ public final class QuarantineStore extends SavedData {
             QuarantineJournal.reconcile(server, this);
         } catch (Exception exception) {
             DimensionManagement.LOGGER.warn("暂存区 sidecar 读取失败，保留 SavedData {}: {}", file, exception.getMessage());
+            QuarantineJournal.reconcile(server, this);
         }
     }
 
@@ -109,18 +112,18 @@ public final class QuarantineStore extends SavedData {
                 .resolve("store.nbt");
     }
 
-    private void markChanged() {
+    private boolean markChanged() {
         setDirty();
-        saveSidecar();
+        return saveSidecar();
     }
 
     void persistSidecarNow() {
         saveSidecar();
     }
 
-    private void saveSidecar() {
+    private boolean saveSidecar() {
         if (server == null) {
-            return;
+            return true;
         }
         Path target = sidecarFile().toAbsolutePath().normalize();
         Path temp = target.resolveSibling(target.getFileName() + ".tmp");
@@ -133,7 +136,7 @@ public final class QuarantineStore extends SavedData {
                         "暂存区 sidecar 编码失败，保留旧文件: {}",
                         encoded.error().get().message()
                 );
-                return;
+                return false;
             }
             NbtIo.writeCompressed((CompoundTag) encoded.result().orElseThrow(), temp);
             try {
@@ -141,8 +144,10 @@ public final class QuarantineStore extends SavedData {
             } catch (AtomicMoveNotSupportedException exception) {
                 Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
             }
+            return true;
         } catch (Exception exception) {
             DimensionManagement.LOGGER.warn("暂存区 sidecar 写入失败 {}: {}", target, exception.getMessage());
+            return false;
         } finally {
             try {
                 Files.deleteIfExists(temp);
@@ -282,8 +287,13 @@ public final class QuarantineStore extends SavedData {
                 reason == null ? "" : reason,
                 normalized
         );
+        // 自动入仓也先落 WAL；sidecar 写成功后再清，崩溃时 reconcile 补条目
+        boolean journaled = server != null && QuarantineJournal.writeAuto(server, entry);
         entries.add(entry);
-        markChanged();
+        boolean persisted = markChanged();
+        if (journaled && persisted) {
+            QuarantineJournal.clearAuto(server);
+        }
         if (server != null) {
             QuarantineAuditLog.logAuto(server, entry);
         }
@@ -438,6 +448,47 @@ public final class QuarantineStore extends SavedData {
         return List.copyOf(result);
     }
 
+    private static List<CompoundTag> encodeRaw(List<ItemStack> stacks) {
+        if (stacks == null || stacks.isEmpty()) {
+            return List.of();
+        }
+        List<CompoundTag> result = new ArrayList<>();
+        for (ItemStack stack : stacks) {
+            if (stack == null || stack.isEmpty()) {
+                continue;
+            }
+            DataResult<Tag> encoded = ItemStack.OPTIONAL_CODEC.encodeStart(NbtOps.INSTANCE, stack);
+            if (encoded.result().orElse(null) instanceof CompoundTag tag) {
+                result.add(tag.copy());
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private static List<CompoundTag> normalizeRaw(List<CompoundTag> rawStacks) {
+        if (rawStacks == null || rawStacks.isEmpty()) {
+            return List.of();
+        }
+        List<CompoundTag> result = new ArrayList<>(rawStacks.size());
+        for (CompoundTag tag : rawStacks) {
+            if (tag != null && !tag.isEmpty()) {
+                result.add(tag.copy());
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    private static List<ItemStack> decodeRaw(List<CompoundTag> rawStacks) {
+        List<ItemStack> result = new ArrayList<>(rawStacks.size());
+        for (CompoundTag tag : rawStacks) {
+            ItemStack.OPTIONAL_CODEC.parse(NbtOps.INSTANCE, tag)
+                    .result()
+                    .filter(stack -> !stack.isEmpty())
+                    .ifPresent(result::add);
+        }
+        return List.copyOf(result);
+    }
+
     // 单独放一层，避免 Entry 初始化时回头触发 QuarantineStore 初始化导致 codec 捕获 null
     private static final class Codecs {
         private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(QuarantineStore.class);
@@ -496,7 +547,8 @@ public final class QuarantineStore extends SavedData {
             Identifier sourceDimension,
             long createdAt,
             String reason,
-            List<ItemStack> stacks
+            List<ItemStack> stacks,
+            List<CompoundTag> rawStacks
     ) {
         private static final Codec<UUID> UUID_CODEC = Codec.STRING.comapFlatMap(
                 text -> {
@@ -524,6 +576,7 @@ public final class QuarantineStore extends SavedData {
         private static final Codec<List<ItemStack>> STACKS_CODEC = Codecs
                 .lenientList(STACK_ELEMENT_CODEC)
                 .xmap(stacks -> stacks.stream().filter(stack -> !stack.isEmpty()).toList(), stacks -> stacks);
+        private static final Codec<List<CompoundTag>> RAW_STACKS_CODEC = CompoundTag.CODEC.listOf();
 
         public static final Codec<Entry> CODEC = RecordCodecBuilder.<Entry>create(instance -> instance.group(
                 Codec.STRING.fieldOf("id").forGetter(Entry::id),
@@ -531,16 +584,35 @@ public final class QuarantineStore extends SavedData {
                 IDENTIFIER_CODEC.fieldOf("source_dimension").forGetter(Entry::sourceDimension),
                 Codec.LONG.fieldOf("created_at").forGetter(Entry::createdAt),
                 Codec.STRING.optionalFieldOf("reason", "").forGetter(Entry::reason),
-                STACKS_CODEC.optionalFieldOf("stacks", List.of()).forGetter(Entry::stacks)
+                STACKS_CODEC.optionalFieldOf("stacks", List.of()).forGetter(Entry::stacks),
+                RAW_STACKS_CODEC.optionalFieldOf("raw_stacks", List.of()).forGetter(Entry::rawStacks)
         ).apply(instance, Entry::new)).flatXmap(
-                entry -> entry.stacks().isEmpty()
+                entry -> entry.stacks().isEmpty() && entry.rawStacks().isEmpty()
                         ? DataResult.<Entry>error(() -> "暂存条目没有可解析物品: " + entry.id())
                         : DataResult.success(entry),
                 entry -> DataResult.success(entry)
         );
 
+        public Entry(
+                String id,
+                UUID player,
+                Identifier sourceDimension,
+                long createdAt,
+                String reason,
+                List<ItemStack> stacks
+        ) {
+            this(id, player, sourceDimension, createdAt, reason, stacks, encodeRaw(stacks));
+        }
+
         public Entry {
             stacks = normalizeStacks(stacks);
+            rawStacks = normalizeRaw(rawStacks);
+            if (stacks.isEmpty() && !rawStacks.isEmpty()) {
+                stacks = decodeRaw(rawStacks);
+            }
+            if (rawStacks.isEmpty() && !stacks.isEmpty()) {
+                rawStacks = encodeRaw(stacks);
+            }
         }
     }
 }

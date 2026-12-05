@@ -8,6 +8,7 @@ import net.minecraft.resources.Identifier;
 
 public final class RuntimeProfileService {
     private static volatile Map<Identifier, Boolean> structures = Map.of();
+    private static volatile Map<Identifier, DimensionConfig> dimensions = Map.of();
     private static volatile boolean safeMode;
 
     private RuntimeProfileService() {
@@ -27,6 +28,11 @@ public final class RuntimeProfileService {
             next.put(entry.getKey(), entry.getValue().structures());
         }
         structures = Map.copyOf(next);
+        dimensions = Map.copyOf(result.dimensions());
+    }
+
+    public static DimensionConfig dimension(Identifier id) {
+        return dimensions.get(id);
     }
 
     public static boolean structuresEnabled(Identifier dimension) {

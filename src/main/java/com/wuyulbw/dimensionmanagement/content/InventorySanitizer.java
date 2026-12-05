@@ -141,6 +141,53 @@ public final class InventorySanitizer {
     public int sanitize(ServerPlayer player) {
         int moved = sanitizeContainer(player, player.getInventory(), "inventory");
         moved += sanitizeNearbyInventories(player);
+        if (player.tickCount % 100 == 0) {
+            moved += sanitizeRemoteOwnedEntities(player);
+        }
+        return moved;
+    }
+
+    private int sanitizeRemoteOwnedEntities(ServerPlayer player) {
+        if (policy.isSafeMode() || !(player.level() instanceof net.minecraft.server.level.ServerLevel level)) {
+            return 0;
+        }
+        MinecraftServer server = level.getServer();
+        if (server == null) {
+            return 0;
+        }
+        QuarantineStore store = QuarantineStore.get(server);
+        UUID playerId = player.getUUID();
+        int moved = 0;
+        int processed = 0;
+        // 只扫已加载实体，不主动加载远处区块
+        for (Entity entity : level.getAllEntities()) {
+            if (entity == player || entity == player.getVehicle()) {
+                continue;
+            }
+            if (player.distanceToSqr(entity) <= 256.0) {
+                continue;
+            }
+            if (!(entity instanceof OwnableEntity ownable)) {
+                continue;
+            }
+            LivingEntity owner = ownable.getRootOwner();
+            if (owner == null || !playerId.equals(owner.getUUID())) {
+                continue;
+            }
+            if (processed++ >= 64) {
+                break;
+            }
+            moved += NestedItemSanitizer.sanitizeEntity(
+                    level,
+                    entity,
+                    policy,
+                    store,
+                    "entity_inventory_remote"
+            );
+        }
+        if (moved > 0) {
+            notify(player, "dimensionmanagement.message.content_quarantined", moved);
+        }
         return moved;
     }
 

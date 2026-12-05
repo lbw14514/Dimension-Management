@@ -4,6 +4,7 @@
   "dimensionmanagement.message.content_quarantined": "已暂存 %s 件违禁物品",
   "dimensionmanagement.message.content_released": "已返还 %s 件暂存物品",
   "dimensionmanagement.message.waystone_blocked": "该方向不允许 Waystones 传送",
+  "dimensionmanagement.message.travel_blocked": "该方向不允许跨维度传送",
   "dimensionmanagement.worldgen.title": "逐维度结构生成",
   "dimensionmanagement.worldgen.hint": "关闭后该维度不再生成新的结构，已经生成的结构会保留",
   "dimensionmanagement.worldgen.not_in_preset": "当前预设中没有这个维度",

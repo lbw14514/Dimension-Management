@@ -142,6 +142,27 @@ class QuarantineStoreTest {
     }
 
     @Test
+    void rawNbtSurvivesWhenItemCannotBeDecoded() {
+        requireGame();
+        String player = UUID.randomUUID().toString();
+        JsonArray raw = new JsonArray();
+        JsonObject unknown = new JsonObject();
+        unknown.addProperty("id", "missingmod:still_gone");
+        unknown.addProperty("count", 1);
+        raw.add(unknown);
+        JsonObject entry = entryJson("raw-only", player, "testmod:sky", new JsonArray());
+        entry.add("raw_stacks", raw);
+
+        QuarantineStore.Entry decoded = QuarantineStore.Entry.CODEC
+                .parse(JsonOps.INSTANCE, entry)
+                .getOrThrow();
+
+        assertEquals(0, decoded.stacks().size());
+        assertEquals(1, decoded.rawStacks().size());
+        assertTrue(decoded.rawStacks().getFirst().getString("id").orElseThrow().contains("still_gone"));
+    }
+
+    @Test
     void oversizedStackIsSplitBeforeStoring() {
         requireGame();
         QuarantineStore store = new QuarantineStore();

@@ -24,7 +24,7 @@ import net.neoforged.neoforge.transfer.item.ItemUtil;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
 
 public final class NestedItemSanitizer {
-    private static final int MAX_DEPTH = 6;
+    private static final int MAX_DEPTH = 12; // 模组容器可能套多层，留 12 层够用
 
     private NestedItemSanitizer() {
     }
@@ -61,7 +61,7 @@ public final class NestedItemSanitizer {
         removed += sanitizeBundleComponent(
                 level, owner, result, policy, store, reason, playerOwned, depth
         );
-        removed += sanitizeItemCapability(level, owner, result, policy, store, reason, playerOwned);
+        removed += sanitizeItemCapability(level, owner, result, policy, store, reason, playerOwned, depth);
         return new Result(result, removed);
     }
 
@@ -149,28 +149,17 @@ public final class NestedItemSanitizer {
     ) {
         int removed = 0;
         for (int slot = 0; slot < handler.size(); slot++) {
-            ItemStack nested = ItemUtil.getStack(handler, slot);
-            if (nested.isEmpty()) {
-                continue;
-            }
-            Identifier id = BuiltInRegistries.ITEM.getKey(nested.getItem());
-            if (id == null || policy.isAllowed(level, id, ContentPolicyService.CATEGORY_ITEMS)) {
-                continue;
-            }
-            ItemResource resource = ItemResource.of(nested);
-            try (Transaction transaction = Transaction.openRoot()) {
-                int extracted = handler.extract(slot, resource, nested.getCount(), transaction);
-                if (extracted <= 0) {
-                    continue;
-                }
-                transaction.commit();
-                store.quarantineSystem(
-                        level.dimension().identifier(),
-                        resource.toStack(extracted),
-                        reason
-                );
-                removed++;
-            }
+            removed += sanitizeHandlerSlot(
+                    level,
+                    null,
+                    handler,
+                    slot,
+                    policy,
+                    store,
+                    reason,
+                    false,
+                    MAX_DEPTH
+            );
         }
         return removed;
     }
@@ -182,9 +171,10 @@ public final class NestedItemSanitizer {
             ContentPolicyService policy,
             QuarantineStore store,
             String reason,
-            boolean playerOwned
+            boolean playerOwned,
+            int depth
     ) {
-        if (stack.isEmpty()) {
+        if (stack.isEmpty() || depth <= 0) {
             return 0;
         }
         ResourceHandler<ItemResource> handler = stack.getCapability(
@@ -196,33 +186,54 @@ public final class NestedItemSanitizer {
         }
         int removed = 0;
         for (int slot = 0; slot < handler.size(); slot++) {
-            ItemStack nested = ItemUtil.getStack(handler, slot);
-            if (nested.isEmpty()) {
-                continue;
-            }
-            Identifier id = BuiltInRegistries.ITEM.getKey(nested.getItem());
-            if (id == null || policy.isAllowed(level, id, ContentPolicyService.CATEGORY_ITEMS)) {
-                continue;
-            }
-            ItemResource resource = ItemResource.of(nested);
-            try (Transaction transaction = Transaction.openRoot()) {
-                int extracted = handler.extract(slot, resource, nested.getCount(), transaction);
-                if (extracted <= 0) {
-                    continue;
-                }
-                transaction.commit();
-                quarantine(
-                        level,
-                        owner,
-                        store,
-                        resource.toStack(extracted),
-                        reason,
-                        playerOwned
-                );
-                removed++;
-            }
+            removed += sanitizeHandlerSlot(
+                    level,
+                    owner,
+                    handler,
+                    slot,
+                    policy,
+                    store,
+                    reason,
+                    playerOwned,
+                    depth - 1
+            );
         }
         return removed;
+    }
+
+    private static int sanitizeHandlerSlot(
+            ServerLevel level,
+            ServerPlayer owner,
+            ResourceHandler<ItemResource> handler,
+            int slot,
+            ContentPolicyService policy,
+            QuarantineStore store,
+            String reason,
+            boolean playerOwned,
+            int depth
+    ) {
+        ItemStack nested = ItemUtil.getStack(handler, slot);
+        if (nested.isEmpty()) {
+            return 0;
+        }
+        Result result = sanitizeStack(
+                level, owner, nested, policy, store, reason, playerOwned, depth
+        );
+        if (result.removed() == 0) {
+            return 0;
+        }
+        ItemResource resource = ItemResource.of(nested);
+        try (Transaction transaction = Transaction.openRoot()) {
+            int extracted = handler.extract(slot, resource, nested.getCount(), transaction);
+            if (extracted != nested.getCount()) {
+                return 0;
+            }
+            if (!result.stack().isEmpty()) {
+                quarantine(level, owner, store, result.stack(), reason, playerOwned);
+            }
+            transaction.commit();
+        }
+        return Math.max(1, result.removed());
     }
 
     private static int sanitizeContainerComponent(

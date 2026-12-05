@@ -27,6 +27,37 @@ final class QuarantineJournal {
     private QuarantineJournal() {
     }
 
+    static boolean writeAuto(MinecraftServer server, QuarantineStore.Entry entry) {
+        try {
+            List<QuarantineStore.Entry> pending = new java.util.ArrayList<>();
+            Path existing = autoFile(server);
+            if (Files.isRegularFile(existing)) {
+                try {
+                    CompoundTag previous = NbtIo.readCompressed(existing, NbtAccounter.unlimitedHeap());
+                    QuarantineStore.Entry.CODEC.listOf()
+                            .parse(NbtOps.INSTANCE, previous.get("auto_entries"))
+                            .result()
+                            .ifPresent(pending::addAll);
+                } catch (Exception ignored) {
+                    // 旧自动日志坏了就重开，至少保住这次的条目
+                }
+            }
+            pending.add(entry);
+            CompoundTag root = new CompoundTag();
+            root.putString("kind", "auto");
+            root.put("auto_entries", QuarantineStore.Entry.CODEC.listOf()
+                    .encodeStart(NbtOps.INSTANCE, pending)
+                    .result()
+                    .orElseThrow());
+            root.putLong("created_at", System.currentTimeMillis());
+            writeFile(existing, root);
+            return true;
+        } catch (Exception exception) {
+            DimensionManagement.LOGGER.warn("暫存區自動入倉事務日誌寫入失敗: {}", exception.getMessage());
+            return false;
+        }
+    }
+
     static boolean write(
             MinecraftServer server,
             QuarantineStore.Entry before,
@@ -61,7 +92,16 @@ final class QuarantineJournal {
         }
     }
 
+    static void clearAuto(MinecraftServer server) {
+        try {
+            Files.deleteIfExists(autoFile(server));
+        } catch (IOException exception) {
+            DimensionManagement.LOGGER.warn("暫存區自動入倉事務日誌刪除失敗: {}", exception.getMessage());
+        }
+    }
+
     static void reconcile(MinecraftServer server, QuarantineStore store) {
+        reconcileAuto(server, store);
         Path file = file(server);
         if (!Files.isRegularFile(file)) {
             return;
@@ -114,6 +154,34 @@ final class QuarantineJournal {
         }
     }
 
+    private static void reconcileAuto(MinecraftServer server, QuarantineStore store) {
+        Path file = autoFile(server);
+        if (!Files.isRegularFile(file)) {
+            return;
+        }
+        try {
+            CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
+            List<QuarantineStore.Entry> pending = QuarantineStore.Entry.CODEC.listOf()
+                    .parse(NbtOps.INSTANCE, root.get("auto_entries"))
+                    .result()
+                    .orElse(List.of());
+            int restored = 0;
+            for (QuarantineStore.Entry entry : pending) {
+                if (entry != null && store.find(entry.id()) == null) {
+                    store.restoreEntry(entry);
+                    restored++;
+                }
+            }
+            if (restored > 0) {
+                store.persistSidecarNow();
+            }
+            clearAuto(server);
+            DimensionManagement.LOGGER.warn("暂存区自动入仓事务已恢复: {} 条", restored);
+        } catch (Exception exception) {
+            DimensionManagement.LOGGER.warn("暂存区自动入仓事务恢复失败 {}: {}", file, exception.getMessage());
+        }
+    }
+
     private static boolean containsAll(List<ItemStack> inventory, List<ItemStack> required) {
         if (required.isEmpty()) {
             return false;
@@ -151,6 +219,13 @@ final class QuarantineJournal {
                 .resolve("dimension-management")
                 .resolve("quarantine")
                 .resolve("pending.nbt");
+    }
+
+    private static Path autoFile(MinecraftServer server) {
+        return server.getWorldPath(LevelResource.ROOT)
+                .resolve("dimension-management")
+                .resolve("quarantine")
+                .resolve("pending-auto.nbt");
     }
 
     private static void writeFile(Path file, CompoundTag root) throws IOException {

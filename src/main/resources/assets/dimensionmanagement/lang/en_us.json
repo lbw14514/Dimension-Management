@@ -4,6 +4,7 @@
   "dimensionmanagement.message.content_quarantined": "%s item(s) moved to quarantine",
   "dimensionmanagement.message.content_released": "%s item(s) returned from quarantine",
   "dimensionmanagement.message.waystone_blocked": "Waystone travel is not allowed in this direction",
+  "dimensionmanagement.message.travel_blocked": "Travel in this direction is not allowed",
   "dimensionmanagement.worldgen.title": "Per-Dimension Structure Generation",
   "dimensionmanagement.worldgen.hint": "Disabled dimensions stop generating new structures. Existing structures stay.",
   "dimensionmanagement.worldgen.not_in_preset": "This dimension is not in the current preset",

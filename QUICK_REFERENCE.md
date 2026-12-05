@@ -1,0 +1,245 @@
+# Dimension Management 速查表
+
+适用于 `0.1.0-alpha.1`，Minecraft 26.1.2 / NeoForge 26.1.2.130 / Java 25。
+
+## 1. 安装和第一次启动
+
+1. 备份世界。
+2. 把 `dimensionmanagement-0.1.0-alpha.1.jar` 放进服务端 `mods/`。
+3. 启动一次，生成：
+   ```text
+   config/dimension-management/runtime-dimensions.json
+   ```
+4. 改配置或打开 `dmui.exe` 编辑。
+5. 重启服务器。
+
+旧版 `dimensions/**/*.json`、`_defaults.json`、`worldgen.json` 会迁移到单文件。迁移前先备份。
+
+## 2. 编辑器怎么用
+
+1. 服务端启动一次，生成运行时配置。
+2. 打开 `dmui.exe`。
+3. 选择 `runtime-dimensions.json`。
+4. 主界面改维度开关、来源、种子、维度类型、世界预设、生成器。
+5. `生成器…` 改 noise / flat / debug / 高级 JSON。
+6. `规则/难度` 改难度、游戏模式、刷怪、时间、天气、清理、游戏规则。
+7. 保存。
+8. 服务端 `/dm validate`，再 `/dm reload`；世界生成改动需要 `/dm build` 和重启。
+
+编辑器的 `server` 段是服务端启动时刷新的，不要依赖界面里改这部分。
+
+## 3. 配置文件结构
+
+```json
+{
+  "schema_version": 2,
+  "server": {},
+  "defaults": {},
+  "dimensions": []
+}
+```
+
+### 维度字段
+
+| 字段 | 作用 |
+|---|---|
+| `id` | 维度 ID，例如 `dimensionmanagement:sky_realm` |
+| `enabled` | 是否启用 |
+| `source` | `managed` 生成维度，`existing` 只挂规则 |
+| `override` | 是否覆盖已有维度，谨慎 |
+| `structures` | 是否生成新结构，不影响已有结构 |
+| `world_preset` | 世界预设 ID，显式字段优先 |
+| `dimension_type` | `mode=existing/preset/raw` |
+| `generator` | `type=noise/flat/debug` 或高级 JSON |
+| `seed` | 字符串或 `null` |
+| `rules` | 难度、游戏模式、刷怪、时间、天气、清理、游戏规则 |
+| `content` | 内容策略 |
+| `isolation` | 网络隔离开关 |
+| `travel` | 传送方向开关 |
+
+### 生成器
+
+```json
+"generator": {
+  "type": "minecraft:noise",
+  "settings": "minecraft:overworld",
+  "biome_source": {
+    "type": "minecraft:multi_noise",
+    "preset": "minecraft:overworld"
+  }
+}
+```
+
+flat 示例：
+
+```json
+"generator": {
+  "type": "minecraft:flat",
+  "settings": {
+    "layers": [
+      { "block": "minecraft:bedrock", "height": 1 },
+      { "block": "minecraft:dirt", "height": 3 },
+      { "block": "minecraft:grass_block", "height": 1 }
+    ],
+    "biome": "minecraft:plains"
+  }
+}
+```
+
+flat 的方块 ID 只在服务端启动时校验。
+
+## 4. 内容策略
+
+```json
+"content": {
+  "default": "deny",
+  "unknown": "deny_and_log",
+  "mods": {
+    "create": "deny",
+    "minecraft": "allow"
+  },
+  "items": {
+    "allow": ["minecraft:stone", "minecraft:diamond"],
+    "deny": ["create:*", "#c:ores"]
+  },
+  "blocks": { "allow": [], "deny": [] },
+  "entities": { "allow": [], "deny": [] },
+  "recipes": { "allow": [], "deny": [] },
+  "structures": { "allow": [], "deny": [] },
+  "loot": { "allow": [], "deny": [] },
+  "features": { "allow": [], "deny": [] },
+  "biomes": { "allow": [], "deny": [] }
+}
+```
+
+- `default` 只写 `allow` 或 `deny`，默认 `deny`。
+- `unknown` 可写 `allow`、`deny`、`deny_and_log`。
+- ID 支持 `modid:*` 和 `#tag`。
+- 建议先 `default=deny`，再按模组和 ID 放行。
+
+## 5. 规则
+
+```json
+"rules": {
+  "difficulty": "hard",
+  "game_mode": "creative",
+  "spawn": {
+    "monsters": false,
+    "animals": true,
+    "patrols": false,
+    "phantoms": false,
+    "wandering_traders": true
+  },
+  "time": 6000,
+  "weather": "clear",
+  "cleanup": "remove",
+  "gamerules": {
+    "minecraft:keep_inventory": true
+  }
+}
+```
+
+- `difficulty`：`peaceful/easy/normal/hard` 或继承。
+- `game_mode`：`survival/creative/adventure/spectator` 或继承。
+- `time`：`0-24000` 或继承；时间跟随维度默认时钟。
+- `weather`：`clear/rain/thunder` 或继承。
+- `cleanup`：`remove/keep/off`；`remove` 只清内容策略显式拒绝的方块和实体。
+- 游戏规则从 `server.gamerules` 选，布尔填 `true/false`，整数填整数。
+
+## 6. 网络和传送开关
+
+```json
+"isolation": {
+  "network": true,
+  "network_items": true,
+  "network_energy": true,
+  "network_fluid": true,
+  "network_chemical": true
+},
+"travel": {
+  "allow_outgoing": true,
+  "allow_incoming": true,
+  "other_mods": true,
+  "waystones": true
+}
+```
+
+- `isolation.network=false`：阻断 AE2、Refined Storage、Mekanism 量子纠缠器和 Pipez 的网络传输。
+- `network_items/energy/fluid/chemical`：按类型关。
+- `travel.allow_outgoing/incoming`：对所有跨维度事件生效。
+- `travel.other_mods=false`：只拦非 Waystones 路径。
+- `travel.waystones`：Waystones 自己的开关。
+
+## 7. 命令
+
+权限等级 2。
+
+```text
+/dm list
+/dm validate
+/dm reload
+/dm build
+/dm dump
+/dm export
+/dm weather
+/dm audit [数量]
+/dm tp <玩家> <维度> [x y z]
+/dm safe-mode [on|off]
+/dm compat
+/dm quarantine gui
+/dm quarantine menu [页]
+/dm quarantine list
+/dm quarantine listall
+/dm quarantine return <id>
+/dm quarantine claim <id>
+/dm quarantine transfer <id> <玩家>
+/dm quarantine destroy <id>
+```
+
+## 8. 暂存区流程
+
+- 违禁物品进入暂存区，不直接删除。
+- `/dm quarantine gui` 打开界面。
+- `/dm quarantine list` 看自己的条目。
+- `return` 回来源维度，`claim` 领到当前维度，`transfer` 转给别人，`destroy` 销毁。
+- 部分返还后剩余数量保留。
+- 暂存区文件：
+  ```text
+  <world>/dimension-management/quarantine/store.nbt
+  <world>/dimension-management/quarantine/pending.nbt
+  <world>/dimension-management/quarantine/pending-auto.nbt
+  <world>/dimension-management/quarantine/quarantine.log
+  ```
+
+## 9. 安全模式和故障处理
+
+- 配置损坏或内容 ID 校验失败会进入安全模式，不覆盖原文件。
+- `/dm safe-mode` 查看状态。
+- 修好配置后 `/dm safe-mode off`。
+- `/dm validate` 看具体错误。
+- `/dm build` 重新生成数据包，重启后生效。
+- 玩家物品被收走：`/dm quarantine menu` 或 `/dm quarantine gui` 查。
+- 维度没生效：确认 `source`、`enabled`、`generator`，再 `/dm build` 和重启。
+
+## 10. 兼容和边界
+
+| 模组 | 状态 |
+|---|---|
+| Waystones | 选择器和服务端双过滤，已实现未实机 |
+| AE2 | 网格存储按维度过滤物品/流体，已实现未实机 |
+| Refined Storage | 网络根存储按维度过滤，已实现未实机 |
+| Pipez | 物品按内容策略，能量/流体/气体按开关，已实现未实机 |
+| Lootr | 库存写入和生成后过滤，已实现未实机 |
+| Mekanism | 量子纠缠器总开关、QIO 入口拦截，部分 |
+| Create | 26.1.2 没有发布，无法接管 contraption |
+| 墓碑/灵魂绑定 | Clone 最后按目标维度清洗，已实现未实机 |
+| 其他传送 | `EntityTravelToDimensionEvent` 统一拦截，已实现未实机 |
+
+没有对应模组时，这些兼容层不会加载，也不会成为必装依赖。
+
+## 11. 发布前检查
+
+- 备份世界。
+- 确认服务端和客户端都装同版本。
+- 不要在没备份的生产存档直接试。
+- 这是 Alpha，不是稳定版。

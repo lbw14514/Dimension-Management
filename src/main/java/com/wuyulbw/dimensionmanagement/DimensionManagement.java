@@ -6,6 +6,9 @@ import com.wuyulbw.dimensionmanagement.audit.ContentAuditService;
 import com.wuyulbw.dimensionmanagement.command.DmCommand;
 import com.wuyulbw.dimensionmanagement.compat.FtbQuestsCompat;
 import com.wuyulbw.dimensionmanagement.compat.WaystonesCompat;
+import com.wuyulbw.dimensionmanagement.compat.death.GraveSoulboundCompat;
+import com.wuyulbw.dimensionmanagement.compat.mekanism.MekanismCompat;
+import com.wuyulbw.dimensionmanagement.compat.travel.DimensionTravelGuard;
 import com.wuyulbw.dimensionmanagement.config.ConfigService;
 import com.wuyulbw.dimensionmanagement.content.ContentInterceptor;
 import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
@@ -81,6 +84,8 @@ public final class DimensionManagement {
         this.spawnPolicyService.register();
         this.timeWeatherService = new TimeWeatherService(configService);
         this.timeWeatherService.register();
+        new DimensionTravelGuard().register();
+        new GraveSoulboundCompat(inventorySanitizer).register();
 
         if (ModList.get().isLoaded("curios")) {
             CuriosCompat.register(contentPolicyService);
@@ -90,6 +95,9 @@ public final class DimensionManagement {
         }
         if (ModList.get().isLoaded("waystones")) {
             WaystonesCompat.register(configService);
+        }
+        if (ModList.get().isLoaded("mekanism")) {
+            new MekanismCompat().register();
         }
 
         modEventBus.addListener(QuarantineNetwork::register);
