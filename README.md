@@ -6,21 +6,21 @@
 >
 > 这不是 Mojang、NeoForge 或 Waystones 的官方项目，与它们没有隶属关系。
 >
-> 当前仓库只有设计文档，还没有可运行实现。不要把这个项目当成已经发布的模组，也不要在生产存档里直接试。
+> 当前仓库处于 M0 开发阶段，只有开发构建，还没有发布版本。不要把这个项目当成已经发布的模组，也不要在生产存档里直接试。
 >
 > 任何维度配置、世界生成或玩家状态相关的改动，动手前先备份存档。改 `min_y`、`height`、维度类型、覆盖模组维度这几类操作有明确的数据损坏风险。
 
 **作者** 雾雨卢本伟  
 **目标版本** Minecraft 26.1.2 / NeoForge 26.1.2.x / Java 25  
-**当前状态** 可行性分析完成，代码未开始
+**当前状态** M0 数据包生成已可编译，等待服务器加载验证
 
 | 项目 | 状态 |
 |---|---|
 | 可行性分析 | 已完成 |
 | 设计文档 | 当前 README |
 | 设计默认值 | 已确认 2026-12-05 |
-| 代码实现 | 未开始 |
-| 可下载构建 | 无 |
+| 代码实现 | M0 进行中 |
+| 可下载构建 | 本地开发构建可用，未发布 |
 | 许可证 | 未定，发布前补 LICENSE |
 
 ---
@@ -48,8 +48,9 @@
 
 | 功能 | 说明 | 状态 |
 |---|---|---|
-| 维度清单 | 列出原版维度、数据包维度和模组维度 | 规划 |
-| 外部 JSON 配置 | 一个维度一个文件，支持外部编辑器 | 规划 |
+| 维度清单 | 列出原版维度、数据包维度和模组维度 | M0 已实现 |
+| 外部 JSON 配置 | 一个维度一个文件，支持外部编辑器 | M0 已实现 |
+| 数据包生成 | 配置编译成世界数据包，重启后加载新维度 | M0 已实现 |
 | 逐维度生成器 | noise、flat、debug，指定生物群系源和噪声设置 | 规划 |
 | 逐维度维度类型 | 天空、光照、高度、传送坐标比例、环境属性 | 规划 |
 | 逐维度种子 | 通过 `LevelStem.seedOverride` 或 `neoforge:seed_override` | 规划 |
@@ -187,30 +188,8 @@ config/dimension-management/dimensions/dimensionmanagement/sky_realm.json
   "override": false,
 
   "dimension_type": {
-    "preset": "minecraft:overworld",
-    "overrides": {
-      "has_skylight": true,
-      "has_ceiling": false,
-      "has_fixed_time": false,
-      "ambient_light": 0.1,
-      "coordinate_scale": 1.0,
-      "min_y": -64,
-      "height": 384,
-      "logical_height": 384,
-      "skybox": "overworld",
-      "default_clock": "minecraft:overworld",
-      "timelines": "#minecraft:in_overworld",
-      "attributes": {
-        "minecraft:gameplay/water_evaporates": false,
-        "minecraft:gameplay/respawn_anchor_works": false,
-        "minecraft:gameplay/can_start_raid": false,
-        "minecraft:gameplay/bed_rule": {
-          "can_sleep": "when_dark",
-          "can_set_spawn": "always",
-          "explodes": false
-        }
-      }
-    }
+    "mode": "existing",
+    "id": "minecraft:overworld"
   },
 
   "generator": {
@@ -329,6 +308,51 @@ config/dimension-management/dimensions/dimensionmanagement/sky_realm.json
 - 通配符先只支持 `namespace:*` 和 `*`。
 - 标签用 `#namespace:tag`。
 
+### M0.2 数据包生成
+
+`/dm build` 和服务器启动会把启用的 `source=managed` 维度写到：
+
+```text
+<world>/datapacks/dimensionmanagement/
+  pack.mcmeta
+  data/dimensionmanagement/dimension/sky_realm.json
+  data/dimensionmanagement/dimension_type/sky_realm.json
+```
+
+`dimension_type` 当前支持三种写法：
+
+```json
+"dimension_type": {
+  "mode": "existing",
+  "id": "minecraft:overworld"
+}
+```
+
+```json
+"dimension_type": {
+  "mode": "preset",
+  "preset": "minecraft:overworld",
+  "overrides": {
+    "has_skylight": false,
+    "attributes": {
+      "minecraft:visual/sky_color": "#78a7ff"
+    }
+  }
+}
+```
+
+```json
+"dimension_type": {
+  "mode": "raw",
+  "raw": {
+    "has_skylight": true,
+    "has_ceiling": false
+  }
+}
+```
+
+`preset` 会从服务器注册表读取维度类型，编码成 JSON 后递归合并 `overrides`。生成新维度后要重启服务器，第一次加载前数据包必须已经在世界目录里。
+
 ## 命令
 
 命令名还没定，先按 `/dm` 设计：
@@ -337,6 +361,7 @@ config/dimension-management/dimensions/dimensionmanagement/sky_realm.json
 |---|---|
 | `/dm list` | 列出所有维度和实际生效的生成器 |
 | `/dm validate` | 只校验配置，不应用 |
+| `/dm build` | 把启用维度编译成世界数据包，重启后生效 |
 | `/dm reload` | 重载策略和规则，不重载世界生成 |
 | `/dm dump` | 输出解析后的配置和生成的数据包 |
 | `/dm audit` | 输出兼容性和内容审计报告 |
@@ -427,7 +452,7 @@ Waystones 不在时，模组自己提供命令传送和基础传送门策略。
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| M0 技术验证 | 枚举维度、读配置、生成两个维度、传送、Waystones 过滤 | 未开始 |
+| M0 技术验证 | 项目骨架、配置读取、维度清单、`/dm` 命令、数据包生成、构建和测试 | 进行中，传送和服务器加载验证未做 |
 | M1 Alpha | 逐维度生成器、种子、刷怪、游戏模式、内容策略、隔离仓库、审计、清理、世界生成过滤 | 未开始 |
 | M2 Beta | 玩家状态首版、逐维度难度和游戏规则分支、模组维度覆盖、世界创建界面 | 未开始 |
 | 后续 | 运行时增删维度、客户端兼容、更多模组适配 | 未开始 |
@@ -452,6 +477,30 @@ Waystones 不在时，模组自己提供命令传送和基础传送门策略。
 | 传送 | 命令、传送门、Waystones API |
 | 配置 | Gson + 手写校验 + JSON Schema |
 | 测试 | GameTest + 专用服务器集成测试 + CI |
+
+## M0 已落地
+
+- 官方 NeoForge 26.1.2 ModDevGradle 骨架。
+- 模组 ID `dimensionmanagement`，主包 `com.wuyulbw.dimensionmanagement`。
+- 外部配置目录 `config/dimension-management/`，缺省自动创建 `config.json`、`_defaults.json` 和 `dimensions/`。
+- 配置加载器按 `dimensions/<namespace>/<path>.json` 读取，校验文件路径和 `id` 一致。
+- `ContentPolicy` 已支持模组级允许或拒绝、单条目覆盖、未知命名空间拒绝和 deny 优先。
+- `DimensionCatalog` 从 `Registries.LEVEL_STEM` 和 `server.levelKeys()` 生成维度清单。
+- `DatapackGenerator` 把启用的 `source=managed` 维度编译成 `<world>/datapacks/dimensionmanagement/`。
+- `dimension_type` 支持 `existing`、`preset` 加 `overrides` 递归合并、`raw`。
+- 支持 `neoforge:seed_override`。
+- 启动时自动生成数据包，`/dm build` 可以手动重建。
+- `/dm list`、`/dm validate`、`/dm build`、`/dm dump` 已实现。
+- JUnit 测试覆盖配置解析、内容策略判定、数据包生成和 preset 合并。
+- GitHub Actions 构建工作流已添加。
+
+M0 尚未完成的部分：
+
+- 生成的数据包在专用服务器里实际加载新维度的验证。
+- 内容拦截、隔离仓库、审计和清理。
+- 玩家状态隔离。
+- Waystones 集成。
+- 世界创建 GUI。
 
 ## 26.1.2 关键变化
 
@@ -509,7 +558,20 @@ src/main/resources/
 
 ## 构建和测试
 
-Gradle 在本机要避免守护进程占用管道。
+Gradle 在本机要避免守护进程占用管道。默认 Java 17 或 21 会失败，需要把 `JAVA_HOME` 指向 JDK 25。
+
+```powershell
+$env:JAVA_HOME='C:\Program Files\graalvm-jdk-25.0.3+9.1'
+$env:PATH="$env:JAVA_HOME\bin;$env:PATH"
+```
+
+测试：
+
+```powershell
+.\gradlew.bat test --console=plain --no-daemon *> test.log
+Get-Content -LiteralPath test.log -Tail 80
+.\gradlew.bat --stop
+```
 
 构建：
 
@@ -518,6 +580,8 @@ Gradle 在本机要避免守护进程占用管道。
 Get-Content -LiteralPath build.log -Tail 80
 .\gradlew.bat --stop
 ```
+
+GitHub Actions 在 `.github/workflows/build.yml` 里用 Temurin 25 跑 `./gradlew build`。
 
 跑服务器：
 
@@ -593,4 +657,4 @@ Get-Content -LiteralPath runclient.log -Tail 80
 
 ---
 
-当前 README 是设计稿，不是发布说明。代码落地后要补安装截图、实际配置字段、命令权限、已知兼容列表和许可证。
+当前 README 是设计稿加开发进度，不是发布说明。后续要补安装截图、实际配置字段、命令权限、已知兼容列表和许可证。
