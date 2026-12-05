@@ -1,11 +1,11 @@
 # Dimension Management 速查表
 
-适用于 `0.1.0-alpha.1`，Minecraft 26.1.2 / NeoForge 26.1.2.130 / Java 25。
+适用于 `0.1.0-alpha.2`，Minecraft 26.1.2 / NeoForge 26.1.2.130 / Java 25。
 
 ## 1. 安装和第一次启动
 
 1. 备份世界。
-2. 把 `dimensionmanagement-0.1.0-alpha.1.jar` 放进服务端 `mods/`。
+2. 把 `dimensionmanagement-0.1.0-alpha.2.jar` 放进服务端 `mods/`。
 3. 启动一次，生成：
    ```text
    config/dimension-management/runtime-dimensions.json

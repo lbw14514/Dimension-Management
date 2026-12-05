@@ -133,7 +133,6 @@ public final class DimensionManagement {
     private void onRegisterCommands(RegisterCommandsEvent event) {
         DmCommand.register(
                 event.getDispatcher(),
-                event.getBuildContext(),
                 configService,
                 datapackService,
                 contentPolicyService

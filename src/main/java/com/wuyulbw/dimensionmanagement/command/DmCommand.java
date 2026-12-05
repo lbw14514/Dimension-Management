@@ -31,18 +31,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
-import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
-import net.minecraft.commands.arguments.ResourceArgument;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -64,7 +62,6 @@ public final class DmCommand {
 
     public static void register(
             CommandDispatcher<CommandSourceStack> dispatcher,
-            CommandBuildContext buildContext,
             ConfigService configService,
             DatapackService datapackService,
             ContentPolicyService contentPolicyService
@@ -84,10 +81,12 @@ public final class DmCommand {
                 .then(Commands.literal("reload").executes(context -> reload(context, configService)))
                 .then(Commands.literal("tp")
                         .then(Commands.argument("player", EntityArgument.player())
-                                .then(Commands.argument(
-                                                "dimension",
-                                                ResourceArgument.resource(buildContext, Registries.DIMENSION)
-                                        )
+                                .then(Commands.argument("dimension", StringArgumentType.string())
+                                        .suggests((context, builder) -> {
+                                            context.getSource().getServer().getAllLevels().forEach(level ->
+                                                    builder.suggest(level.dimension().identifier().toString()));
+                                            return builder.buildFuture();
+                                        })
                                         .executes(context -> teleport(context, false))
                                         .then(Commands.argument("x", DoubleArgumentType.doubleArg())
                                                 .then(Commands.argument("y", DoubleArgumentType.doubleArg())
@@ -225,14 +224,16 @@ public final class DmCommand {
     ) throws CommandSyntaxException {
         CommandSourceStack source = context.getSource();
         ServerPlayer target = EntityArgument.getPlayer(context, "player");
-        Holder.Reference<Level> holder = ResourceArgument.getResource(
-                context,
-                "dimension",
-                Registries.DIMENSION
-        );
-        ServerLevel level = source.getServer().getLevel(holder.key());
+        String rawDimension = StringArgumentType.getString(context, "dimension");
+        Identifier dimensionId = Identifier.tryParse(rawDimension);
+        if (dimensionId == null) {
+            source.sendFailure(Component.literal("无效维度 ID: " + rawDimension));
+            return 0;
+        }
+        ResourceKey<Level> dimensionKey = ResourceKey.create(Registries.DIMENSION, dimensionId);
+        ServerLevel level = source.getServer().getLevel(dimensionKey);
         if (level == null) {
-            source.sendFailure(Component.literal("维度未加载: " + holder.key().identifier()));
+            source.sendFailure(Component.literal("维度未加载: " + dimensionId));
             return 0;
         }
 
@@ -266,7 +267,7 @@ public final class DmCommand {
         source.sendSuccess(
                 () -> Component.literal(
                         "已传送 " + target.getName().getString()
-                                + " 到 " + holder.key().identifier()
+                                + " 到 " + dimensionId
                                 + " (" + x + ", " + y + ", " + z + ")"
                 ),
                 true

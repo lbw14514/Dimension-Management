@@ -6,7 +6,7 @@
 >
 > 这不是 Mojang、NeoForge 或 Waystones 的官方项目，和它们没有隶属关系。
 >
-> 当前是 `0.1.0-alpha.1` 测试版，只适合测试和备份过的存档。任何维度、世界生成、玩家状态相关改动，动手前先备份。
+> 当前是 `0.1.0-alpha.2` 测试版，只适合测试和备份过的存档。任何维度、世界生成、玩家状态相关改动，动手前先备份。
 >
 > 改 `min_y`、`height`、维度类型、覆盖模组维度这几类操作有明确的数据损坏风险。
 
@@ -46,7 +46,7 @@ config/dimension-management/runtime-dimensions.json
 1. 备份世界。
 2. 安装 Minecraft 26.1.2 和 NeoForge 26.1.2.130 或同小版本。
 3. 安装 Java 25。
-4. 把 `dimensionmanagement-0.1.0-alpha.1.jar` 放进 `mods/`。
+4. 把 `dimensionmanagement-0.1.0-alpha.2.jar` 放进 `mods/`。
 5. 启动一次服务器，生成 `config/dimension-management/runtime-dimensions.json`。
 6. 改配置或用 `dmui.exe` 编辑。
 7. 重启服务器。
