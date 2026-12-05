@@ -8,7 +8,7 @@
 
 1. 服务端先启动一次，mod 生成 `config/dimension-management/runtime-dimensions.json`。
 2. 用这个界面打开文件。
-3. 逐维度改开关、来源、种子、维度类型、生成器设置、生物群系预设，以及规则/难度。
+3. 逐维度改开关、来源、种子、维度类型、世界预设、生成器、生物群系预设，以及规则/难度。
 4. 保存，把文件放回服务端同一个位置。
 5. 重启服务端，mod 读取文件并生成数据包。
 
@@ -17,7 +17,9 @@
 - 读取单文件里的服务端环境：Minecraft/NeoForge 版本、mod 列表、维度类型、噪声设置、群系预设、世界预设、已有维度
 - 维度列表、新建维度、删除维度
 - 逐维度开关：启用、结构生成
-- 逐维度字段：来源、种子、维度类型模式、维度类型 ID/preset、生成器设置、生物群系预设
+- 逐维度字段：来源、种子、维度类型模式、维度类型 ID/preset、世界预设、生成器、生物群系预设
+- 世界预设下拉，只写 `world_preset`，由 mod 解析模板
+- 生成器窗口：noise、flat 层列表、debug、自定义高级 JSON
 - 规则/难度窗口：难度、游戏模式、刷怪开关、时间、天气、清理模式、游戏规则列表
 - 游戏规则从 `server.gamerules` 下拉选择，支持布尔和整数
 - 维度类型、生成器设置、生物群系预设从服务端环境下拉选择，也可以手输
@@ -83,6 +85,7 @@ ctest --test-dir build -C Release --output-on-failure
       "source": "managed",
       "override": false,
       "structures": false,
+      "world_preset": "minecraft:normal",
       "dimension_type": { "mode": "existing", "id": "minecraft:overworld" },
       "generator": {
         "type": "minecraft:noise",
@@ -112,10 +115,26 @@ ctest --test-dir build -C Release --output-on-failure
 - `source=managed`：mod 生成这个维度，必须填 `generator`。
 - `source=existing`：只挂规则、内容和结构开关，不生成维度。
 - `structures`：是否生成新结构。只影响新结构起点，不删除已有结构。
+- `world_preset`：可选模板 ID。只在 `dimension_type` 或 `generator` 缺失时生效，显式字段始终优先。
 - `seed`：字符串或 `null`。
 - `dimension_type.mode`：`existing` 用 `id`，`preset` 用 `preset`，`raw` 直接保留原对象。
 - `server` 段由 mod 在服务端重启时刷新，界面不要依赖这里的修改。
 - 单文件损坏时服务端进入安全模式，不会覆盖原文件。
+- 生成器窗口、世界预设和逐维度保存只保证编译和单测，没有做真实客户端点击验证。
+- flat 的方块 ID 只能手输，服务端启动时才校验注册表。
+
+## 世界预设和生成器
+
+世界预设下拉只写 `world_preset` ID，界面不展开模板。mod 会按维度 ID 在预设里找同名 `LevelStem`，找不到才用预设主世界模板。想直接用预设时，把维度类型和生成器留空；显式字段始终优先。
+
+点 `生成器…` 打开生成器窗口：
+
+- noise：噪声设置、群系预设
+- flat：层列表（方块 ID、高度）、群系、结构/湖泊/特征开关
+- debug：只写 `type=minecraft:debug`
+- 高级 JSON：直接编辑完整 generator 对象，点确定时以 JSON 为准
+
+主界面的生成器设置和生物群系预设只在 `minecraft:noise` 时启用，避免把 flat/debug 的 settings 覆盖成字符串。
 
 ## 规则/难度
 

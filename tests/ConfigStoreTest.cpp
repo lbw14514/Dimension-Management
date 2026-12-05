@@ -70,6 +70,7 @@ const char* kProfile = R"({
       "source": "managed",
       "override": false,
       "structures": false,
+      "world_preset": "minecraft:normal",
       "dimension_type": { "mode": "existing", "id": "minecraft:overworld" },
       "generator": {
         "type": "minecraft:noise",
@@ -109,6 +110,8 @@ int main() {
         expect(environment.dimensionTypes.size() == 2, "reads dimension types");
         expect(environment.noiseSettings.size() == 2, "reads noise settings");
         expect(environment.biomePresets.size() == 1, "reads biome presets");
+        expect(environment.worldPresets.size() == 1, "reads world presets");
+        expect(environment.worldPresets[0] == "minecraft:normal", "reads world preset id");
         expect(environment.existingDimensions.size() == 1, "reads existing dimensions");
         expect(environment.gamerules.size() == 2, "reads gamerules");
         expect(environment.gamerules[0].id == "minecraft:keep_inventory", "reads gamerule id");
@@ -121,6 +124,7 @@ int main() {
         expect(sky != nullptr && sky->source() == "managed", "reads source");
         expect(sky != nullptr && sky->typeMode() == "existing", "reads type mode");
         expect(sky != nullptr && sky->typeValue() == "minecraft:overworld", "reads type id");
+        expect(sky != nullptr && sky->worldPreset() == "minecraft:normal", "reads world preset");
         expect(sky != nullptr && sky->seed() == "123", "reads seed");
 
         const auto* overworld = find(store, "minecraft:overworld");

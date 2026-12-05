@@ -93,6 +93,10 @@ std::string DimensionEntry::biomePreset() const {
     return ConfigStore::stringValue(*biomeIt, "preset");
 }
 
+std::string DimensionEntry::worldPreset() const {
+    return ConfigStore::stringValue(config, "world_preset");
+}
+
 std::string DimensionEntry::seed() const {
     const auto seedIt = config.find("seed");
     if (seedIt == config.end() || seedIt->is_null()) {

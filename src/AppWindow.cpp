@@ -8,6 +8,7 @@
 #include <sstream>
 #include <string_view>
 
+#include "GeneratorWindow.h"
 #include "RulesWindow.h"
 #include "Utf8.h"
 
@@ -18,7 +19,7 @@ constexpr wchar_t kWindowClass[] = L"DimensionManagementUI";
 constexpr int kMargin = 12;
 constexpr int kRowHeight = 26;
 constexpr int kButtonWidth = 96;
-constexpr int kPanelHeight = 286;
+constexpr int kPanelHeight = 316;
 
 enum ControlId : int {
     ID_CHOOSE = 1001,
@@ -38,6 +39,8 @@ enum ControlId : int {
     ID_GENERATOR = 1015,
     ID_BIOME = 1016,
     ID_RULES = 1017,
+    ID_WORLD_PRESET = 1018,
+    ID_GENERATOR_EDIT = 1019,
 };
 
 using json = ConfigStore::json;
@@ -262,6 +265,11 @@ LRESULT AppWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
                         onEditRules();
                     }
                     break;
+                case ID_GENERATOR_EDIT:
+                    if (code == BN_CLICKED) {
+                        onEditGenerator();
+                    }
+                    break;
                 case ID_ENABLED:
                 case ID_STRUCTURES:
                     if (code == BN_CLICKED) {
@@ -292,6 +300,7 @@ LRESULT AppWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
                     }
                     break;
                 case ID_TYPE:
+                case ID_WORLD_PRESET:
                 case ID_GENERATOR:
                 case ID_BIOME:
                     if (code == CBN_EDITCHANGE || code == CBN_SELCHANGE) {
@@ -447,6 +456,7 @@ void AppWindow::createControls() {
     createLabel(seedLabel_, L"种子");
     createLabel(typeModeLabel_, L"类型模式");
     createLabel(typeLabel_, L"维度类型");
+    createLabel(worldPresetLabel_, L"世界预设");
     createLabel(generatorLabel_, L"生成器设置");
     createLabel(biomeLabel_, L"生物群系预设");
 
@@ -485,10 +495,20 @@ void AppWindow::createControls() {
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL,
             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_TYPE), instance_, nullptr
     );
+    worldPresetCombo_ = CreateWindowExW(
+            WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_WORLD_PRESET), instance_, nullptr
+    );
     generatorCombo_ = CreateWindowExW(
             WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL,
             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_GENERATOR), instance_, nullptr
+    );
+    generatorButton_ = CreateWindowExW(
+            0, L"BUTTON", L"生成器…",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_GENERATOR_EDIT), instance_, nullptr
     );
     biomeCombo_ = CreateWindowExW(
             WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
@@ -526,7 +546,8 @@ void AppWindow::createControls() {
             pathEdit_, chooseButton_, reloadButton_, saveButton_, listView_,
             idLabel_, idEdit_, sourceLabel_, sourceCombo_, enabledCheck_, structuresCheck_,
             seedLabel_, seedEdit_, typeModeLabel_, typeModeCombo_, typeLabel_, typeCombo_,
-            generatorLabel_, generatorCombo_, biomeLabel_, biomeCombo_,
+            worldPresetLabel_, worldPresetCombo_,
+            generatorLabel_, generatorCombo_, generatorButton_, biomeLabel_, biomeCombo_,
             newButton_, deleteButton_, environmentButton_, rulesButton_, statusText_,
     };
     for (HWND control : controls) {
@@ -591,8 +612,13 @@ void AppWindow::layoutControls() {
     MoveWindow(typeCombo_, kMargin + 216 + labelWidth + 6, y, width - 2 * kMargin - 216 - labelWidth - 6, 200, TRUE);
 
     y += 30;
+    MoveWindow(worldPresetLabel_, kMargin, y + 3, 90, 20, TRUE);
+    MoveWindow(worldPresetCombo_, kMargin + 96, y, width - 2 * kMargin - 96, 200, TRUE);
+
+    y += 30;
     MoveWindow(generatorLabel_, kMargin, y + 3, 90, 20, TRUE);
-    MoveWindow(generatorCombo_, kMargin + 96, y, width - 2 * kMargin - 96, 200, TRUE);
+    MoveWindow(generatorCombo_, kMargin + 96, y, width - 2 * kMargin - 96 - 108, 200, TRUE);
+    MoveWindow(generatorButton_, width - kMargin - 100, y, 100, 24, TRUE);
 
     y += 30;
     MoveWindow(biomeLabel_, kMargin, y + 3, 90, 20, TRUE);
@@ -699,6 +725,7 @@ void AppWindow::loadStore() {
         populateCombo(generatorCombo_, environment.noiseSettings, "");
         populateCombo(biomeCombo_, environment.biomePresets, "");
         populateCombo(typeCombo_, environment.dimensionTypes, "");
+        populateCombo(worldPresetCombo_, environment.worldPresets, "");
     }
     populateList();
     updateTitle();
@@ -800,6 +827,7 @@ void AppWindow::updateDetail() {
         setText(idEdit_, L"");
         setText(seedEdit_, L"");
         setText(typeCombo_, L"");
+        setText(worldPresetCombo_, L"");
         setText(generatorCombo_, L"");
         setText(biomeCombo_, L"");
         SendMessageW(enabledCheck_, BM_SETCHECK, BST_UNCHECKED, 0);
@@ -808,7 +836,8 @@ void AppWindow::updateDetail() {
         selectCombo(typeModeCombo_, L"existing");
         for (HWND control : {
                 idEdit_, sourceCombo_, enabledCheck_, structuresCheck_, seedEdit_,
-                typeModeCombo_, typeCombo_, generatorCombo_, biomeCombo_, deleteButton_,
+                typeModeCombo_, typeCombo_, worldPresetCombo_, generatorCombo_,
+                generatorButton_, biomeCombo_, deleteButton_,
         }) {
             EnableWindow(control, FALSE);
         }
@@ -831,10 +860,12 @@ void AppWindow::updateDetail() {
     }
     populateCombo(typeModeCombo_, modes, entry->typeMode());
     refreshTypeCombo();
+    populateCombo(worldPresetCombo_, store_->environment().worldPresets, entry->worldPreset());
     populateCombo(generatorCombo_, store_->environment().noiseSettings, entry->generatorSettings());
     populateCombo(biomeCombo_, store_->environment().biomePresets, entry->biomePreset());
 
     const bool managed = entry->source() == "managed";
+    const bool noiseGenerator = entry->generatorType() == "minecraft:noise";
     EnableWindow(idEdit_, TRUE);
     EnableWindow(sourceCombo_, TRUE);
     EnableWindow(enabledCheck_, TRUE);
@@ -842,8 +873,10 @@ void AppWindow::updateDetail() {
     EnableWindow(seedEdit_, managed);
     EnableWindow(typeModeCombo_, managed);
     EnableWindow(typeCombo_, managed && entry->typeMode() != "raw");
-    EnableWindow(generatorCombo_, managed);
-    EnableWindow(biomeCombo_, managed);
+    EnableWindow(worldPresetCombo_, managed);
+    EnableWindow(generatorCombo_, managed && noiseGenerator);
+    EnableWindow(generatorButton_, managed);
+    EnableWindow(biomeCombo_, managed && noiseGenerator);
     EnableWindow(deleteButton_, TRUE);
     updatingUi_ = false;
 }
@@ -883,6 +916,13 @@ bool AppWindow::commitDetail() {
         entry->config["seed"] = wideToUtf8(seed);
     }
 
+    const std::wstring worldPreset = trim(getText(worldPresetCombo_));
+    if (worldPreset.empty()) {
+        entry->config.erase("world_preset");
+    } else {
+        entry->config["world_preset"] = wideToUtf8(worldPreset);
+    }
+
     const std::string mode = wideToUtf8(getText(typeModeCombo_));
     const std::string typeValue = wideToUtf8(trim(getText(typeCombo_)));
     if (!entry->config.contains("dimension_type") || !entry->config["dimension_type"].is_object()) {
@@ -901,27 +941,39 @@ bool AppWindow::commitDetail() {
     }
 
     if (entry->config["source"] == "managed") {
-        if (!entry->config.contains("generator") || !entry->config["generator"].is_object()) {
-            entry->config["generator"] = json::object();
-        }
-        json& generator = entry->config["generator"];
-        if (!generator.contains("type") || !generator["type"].is_string()) {
-            generator["type"] = "minecraft:noise";
-        }
         const std::wstring settings = trim(getText(generatorCombo_));
-        if (!settings.empty()) {
-            generator["settings"] = wideToUtf8(settings);
-        }
         const std::wstring biome = trim(getText(biomeCombo_));
-        if (!biome.empty()) {
-            if (!generator.contains("biome_source") || !generator["biome_source"].is_object()) {
-                generator["biome_source"] = json::object();
+        if (!entry->config.contains("generator") || !entry->config["generator"].is_object()) {
+            if (worldPreset.empty() && (!settings.empty() || !biome.empty())) {
+                entry->config["generator"] = json::object();
             }
-            json& biomeSource = generator["biome_source"];
-            if (!biomeSource.contains("type") || !biomeSource["type"].is_string()) {
-                biomeSource["type"] = "minecraft:multi_noise";
+        }
+        if (entry->config.contains("generator") && entry->config["generator"].is_object()) {
+            json& generator = entry->config["generator"];
+            std::string generatorType;
+            const auto typeIt = generator.find("type");
+            if (typeIt != generator.end() && typeIt->is_string()) {
+                generatorType = typeIt->get<std::string>();
             }
-            biomeSource["preset"] = wideToUtf8(biome);
+            if (generatorType.empty() && worldPreset.empty()) {
+                generator["type"] = "minecraft:noise";
+                generatorType = "minecraft:noise";
+            }
+            if (generatorType == "minecraft:noise") {
+                if (!settings.empty()) {
+                    generator["settings"] = wideToUtf8(settings);
+                }
+                if (!biome.empty()) {
+                    if (!generator.contains("biome_source") || !generator["biome_source"].is_object()) {
+                        generator["biome_source"] = json::object();
+                    }
+                    json& biomeSource = generator["biome_source"];
+                    if (!biomeSource.contains("type") || !biomeSource["type"].is_string()) {
+                        biomeSource["type"] = "minecraft:multi_noise";
+                    }
+                    biomeSource["preset"] = wideToUtf8(biome);
+                }
+            }
         }
     }
     return true;
@@ -1058,6 +1110,33 @@ void AppWindow::onEditRules() {
     populateList();
     selectById(selectedId);
     setStatus(L"规则已更新，点保存写入文件", false);
+}
+
+void AppWindow::onEditGenerator() {
+    if (store_ == nullptr || currentIndex_ < 0) {
+        return;
+    }
+    if (!commitDetail()) {
+        return;
+    }
+    DimensionEntry* entry = currentEntry();
+    if (entry == nullptr) {
+        return;
+    }
+    json generator = json::object();
+    const auto generatorIt = entry->config.find("generator");
+    if (generatorIt != entry->config.end() && generatorIt->is_object()) {
+        generator = *generatorIt;
+    }
+    const std::string selectedId = entry->id();
+    if (!GeneratorWindow::edit(hwnd_, store_->environment(), generator)) {
+        return;
+    }
+    entry->config["generator"] = generator;
+    dirty_ = true;
+    populateList();
+    selectById(selectedId);
+    setStatus(L"生成器已更新，点保存写入文件", false);
 }
 
 void AppWindow::showEnvironment() {

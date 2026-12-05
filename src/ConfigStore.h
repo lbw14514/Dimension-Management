@@ -50,6 +50,7 @@ struct DimensionEntry {
     std::string generatorType() const;
     std::string generatorSettings() const;
     std::string biomePreset() const;
+    std::string worldPreset() const;
     std::string seed() const;
 };
 

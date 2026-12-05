@@ -40,6 +40,7 @@ private:
     void onNewDimension();
     void onDeleteDimension();
     void onEditRules();
+    void onEditGenerator();
     void showEnvironment();
     void updateTitle();
     void setStatus(const std::wstring& text, bool error = false);
@@ -69,8 +70,11 @@ private:
     HWND typeModeCombo_ = nullptr;
     HWND typeLabel_ = nullptr;
     HWND typeCombo_ = nullptr;
+    HWND worldPresetLabel_ = nullptr;
+    HWND worldPresetCombo_ = nullptr;
     HWND generatorLabel_ = nullptr;
     HWND generatorCombo_ = nullptr;
+    HWND generatorButton_ = nullptr;
     HWND biomeLabel_ = nullptr;
     HWND biomeCombo_ = nullptr;
     HWND newButton_ = nullptr;
