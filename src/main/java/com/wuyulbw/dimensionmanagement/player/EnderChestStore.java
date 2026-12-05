@@ -103,6 +103,16 @@ public final class EnderChestStore extends SavedData {
         return inventories.containsKey(key(player, dimension));
     }
 
+    public boolean hasAny(UUID player) {
+        String prefix = player + "|";
+        for (String key : inventories.keySet()) {
+            if (key.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public List<ItemStack> load(UUID player, Identifier dimension) {
         List<ItemStack> stacks = inventories.get(key(player, dimension));
         return stacks == null ? List.of() : copyStacks(stacks);

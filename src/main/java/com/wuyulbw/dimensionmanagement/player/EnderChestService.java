@@ -129,6 +129,9 @@ public final class EnderChestService {
         Identifier dimension = player.level().dimension().identifier();
         if (store.contains(player.getUUID(), dimension)) {
             apply(player, store.load(player.getUUID(), dimension));
+        } else if (store.hasAny(player.getUUID())) {
+            // 只保留首次装模组时当前维度的原末影箱，之后新维度默认空
+            clear(player);
         } else {
             store.save(player.getUUID(), dimension, snapshot(player));
         }

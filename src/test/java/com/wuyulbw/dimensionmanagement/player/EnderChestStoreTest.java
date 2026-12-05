@@ -187,6 +187,17 @@ class EnderChestStoreTest {
     }
 
     @Test
+    void hasAnyDetectsPlayerDimensions() {
+        UUID player = UUID.randomUUID();
+        EnderChestStore store = new EnderChestStore(Map.of(
+                key(player, OVERWORLD), List.of()
+        ));
+
+        assertTrue(store.hasAny(player));
+        assertFalse(store.hasAny(UUID.randomUUID()));
+    }
+
+    @Test
     void constructorCopiesInputList() {
         UUID player = UUID.randomUUID();
         List<ItemStack> input = new ArrayList<>(List.of(ItemStack.EMPTY));
