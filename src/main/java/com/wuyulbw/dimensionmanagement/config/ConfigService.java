@@ -68,7 +68,7 @@ public final class ConfigService {
                         continue;
                     }
                     Identifier key = Identifier.tryParse(id);
-                    if (key == null || registry.getValue(key) == null) {
+                    if (key == null || !registry.containsKey(key)) {
                         errors.add(config.id() + ": 未知 " + category.getKey() + " 条目 " + id);
                     }
                 }

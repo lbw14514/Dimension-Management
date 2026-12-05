@@ -12,7 +12,7 @@
 
 **作者** 雾雨卢本伟  
 **目标版本** Minecraft 26.1.2 / NeoForge 26.1.2.x / Java 25  
-**当前状态** M1 审计、末影箱、Curios、FTB 兼容已可编译，单元测试和构建通过，等待服务器验证
+**当前状态** 开发服务器基础实测通过：自定义维度加载、`/dm` 命令、安全模式；玩家交互和兼容模组未测
 
 | 项目 | 状态 |
 |---|---|
@@ -22,6 +22,17 @@
 | 代码实现 | M1 进行中 |
 | 可下载构建 | 本地开发构建可用，未发布 |
 | 许可证 | 未定，发布前补 LICENSE |
+
+## 实测记录
+
+2026-12-05 在 NeoForge 26.1.2.130 开发服务器验证：
+
+- 首次启动配置加载正常，生成 1 个自定义维度数据包
+- 重启后 `dimensionmanagement:sky_test` 出现在 `/dm list`
+- `execute in dimensionmanagement:sky_test` 可以执行
+- `/dm list`、`/dm validate`、`/dm build` 正常
+- 写入不存在的方块 ID 后正确进入安全模式并跳过数据包生成
+- 未做玩家交互、FTB、Curios、Waystones 运行验证
 
 ---
 
