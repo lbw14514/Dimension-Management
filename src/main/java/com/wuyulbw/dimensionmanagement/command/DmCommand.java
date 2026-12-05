@@ -2,10 +2,12 @@ package com.wuyulbw.dimensionmanagement.command;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.wuyulbw.dimensionmanagement.catalog.DimensionCatalog;
 import com.wuyulbw.dimensionmanagement.catalog.DimensionSummary;
+import com.wuyulbw.dimensionmanagement.compat.CompatibilityCatalog;
 import com.wuyulbw.dimensionmanagement.config.ConfigService;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfigLoader;
@@ -15,18 +17,31 @@ import com.wuyulbw.dimensionmanagement.datapack.DatapackService;
 import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permission;
 import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.fml.ModList;
 
 public final class DmCommand {
+    private static final DateTimeFormatter QUARANTINE_TIME = DateTimeFormatter
+            .ofPattern("MM-dd HH:mm")
+            .withZone(ZoneId.systemDefault());
+
     private DmCommand() {
     }
 
@@ -45,7 +60,15 @@ public final class DmCommand {
                 .then(Commands.literal("dump").executes(context -> dump(context, configService)))
                 .then(Commands.literal("export").executes(context -> export(context, configService)))
                 .then(Commands.literal("weather").executes(context -> weather(context, configService)))
+                .then(Commands.literal("compat").executes(context -> compat(context)))
                 .then(Commands.literal("quarantine")
+                        .then(Commands.literal("menu")
+                                .executes(context -> quarantineMenu(context, 1))
+                                .then(Commands.argument("page", IntegerArgumentType.integer(1))
+                                        .executes(context -> quarantineMenu(
+                                                context,
+                                                IntegerArgumentType.getInteger(context, "page")
+                                        ))))
                         .then(Commands.literal("list")
                                 .executes(context -> listQuarantine(context, false)))
                         .then(Commands.literal("listall")
@@ -145,6 +168,28 @@ public final class DmCommand {
         return Command.SINGLE_SUCCESS;
     }
 
+    private static int compat(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
+        source.sendSuccess(
+                () -> Component.literal("兼容性清单").withStyle(ChatFormatting.GOLD),
+                false
+        );
+        for (CompatibilityCatalog.Entry entry : CompatibilityCatalog.ENTRIES) {
+            boolean loaded = !entry.modId().isEmpty() && ModList.get().isLoaded(entry.modId());
+            String loadedText = entry.modId().isEmpty() ? "内置" : (loaded ? "已加载" : "未加载");
+            source.sendSuccess(
+                    () -> Component.literal(
+                            entry.name()
+                                    + " | " + loadedText
+                                    + " | " + entry.mode()
+                                    + " | " + entry.status()
+                    ),
+                    false
+            );
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
     private static int export(CommandContext<CommandSourceStack> context, ConfigService configService) {
         try {
             Path profile = configService.exportProfile(context.getSource().getServer());
@@ -157,6 +202,93 @@ public final class DmCommand {
             context.getSource().sendFailure(Component.literal("刷新失败: " + exception.getMessage()));
             return 0;
         }
+    }
+
+    private static int quarantineMenu(CommandContext<CommandSourceStack> context, int page) {
+        CommandSourceStack source = context.getSource();
+        QuarantineStore store = QuarantineStore.get(source.getServer());
+        List<QuarantineStore.Entry> entries = store.allEntries();
+        int pageSize = 8;
+        int pages = Math.max(1, (entries.size() + pageSize - 1) / pageSize);
+        int current = Math.min(Math.max(1, page), pages);
+        source.sendSuccess(
+                () -> Component.literal(
+                        "暂存区 第 " + current + "/" + pages + " 页，共 " + entries.size() + " 条"
+                ).withStyle(ChatFormatting.GOLD),
+                false
+        );
+        if (entries.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("暂存区为空"), false);
+            return Command.SINGLE_SUCCESS;
+        }
+
+        int from = (current - 1) * pageSize;
+        int to = Math.min(from + pageSize, entries.size());
+        for (int index = from; index < to; index++) {
+            QuarantineStore.Entry entry = entries.get(index);
+            source.sendSuccess(() -> quarantineLine(entry, source.getServer()), false);
+        }
+
+        MutableComponent navigation = Component.literal("");
+        if (current > 1) {
+            navigation.append(button("[上一页]", "dm quarantine menu " + (current - 1), ChatFormatting.AQUA));
+            navigation.append(Component.literal(" "));
+        }
+        if (current < pages) {
+            navigation.append(button("[下一页]", "dm quarantine menu " + (current + 1), ChatFormatting.AQUA));
+        }
+        if (!navigation.getString().isEmpty()) {
+            source.sendSuccess(() -> navigation, false);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static MutableComponent quarantineLine(
+            QuarantineStore.Entry entry,
+            MinecraftServer server
+    ) {
+        ItemStack first = entry.stacks().isEmpty() ? ItemStack.EMPTY : entry.stacks().get(0);
+        int total = 0;
+        for (ItemStack stack : entry.stacks()) {
+            total += stack.getCount();
+        }
+        String item = first.isEmpty() ? "空" : first.getHoverName().getString();
+        String reason = entry.reason().isEmpty() ? "-" : entry.reason();
+        String owner;
+        if (entry.player().equals(QuarantineStore.SYSTEM_PLAYER)) {
+            owner = "系统";
+        } else {
+            ServerPlayer online = server.getPlayerList().getPlayer(entry.player());
+            owner = online != null
+                    ? online.getName().getString()
+                    : entry.player().toString().substring(0, 8);
+        }
+
+        MutableComponent line = Component.literal("")
+                .append(button("[返还]", "dm quarantine return " + entry.id(), ChatFormatting.GREEN))
+                .append(Component.literal(" "))
+                .append(button("[领取]", "dm quarantine claim " + entry.id(), ChatFormatting.YELLOW))
+                .append(Component.literal(" "))
+                .append(button("[销毁]", "dm quarantine destroy " + entry.id(), ChatFormatting.RED))
+                .append(Component.literal(
+                        " " + item + " x" + total
+                                + " | " + owner
+                                + " | " + entry.sourceDimension()
+                                + " | " + reason
+                ));
+        line.withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(
+                Component.literal(
+                        "ID: " + entry.id()
+                                + "\n时间: " + QUARANTINE_TIME.format(Instant.ofEpochMilli(entry.createdAt()))
+                )
+        )));
+        return line;
+    }
+
+    private static MutableComponent button(String text, String command, ChatFormatting color) {
+        return Component.literal(text).withStyle(style -> style
+                .withColor(color)
+                .withClickEvent(new ClickEvent.RunCommand(command)));
     }
 
     private static int listQuarantine(CommandContext<CommandSourceStack> context, boolean all) {

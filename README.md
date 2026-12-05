@@ -46,9 +46,13 @@
 - `spawn_patrols=false`、`spawn_phantoms=false`、`spawn_wandering_traders=true`、`spawn_monsters=false`、`keep_inventory=true` 生效
 - 主动清理删除显式拒绝的钻石块，保留未显式拒绝的石头，箱子里的物品进入系统暂存区
 - 未知物品写入 WARN 日志并去重
+- `/dm compat` 输出 23 条兼容性条目和当前加载状态
+- `/dm quarantine menu` 空暂存区输出页头和空提示
 - `ServerLevelWeatherMixin` 应用成功
+- RCON 控制台中文显示为问号是编码问题，命令执行正常
 - CuriosCrashStore 单测覆盖跨维度 sidecar 读写、保留其他维度、缺文件和坏文件回退
 - 未做玩家游戏模式、动物生成、模组嵌套容器、宠物/坐骑背包、末影箱和 Curios 的实机验证；箱子顶层物品隔离和主动清理已实测
+- 暂存区菜单带条目的返回/领取/销毁点击操作未实机验证
 - 未做玩家切维度状态、Waystones 菜单和传送、FTB、Curios 运行验证
 - 未做外部 C++ 界面的真实鼠标操作验证
 
@@ -92,6 +96,8 @@
 | 世界创建逐维度界面 | 外部 C++ 界面读写单文件，可新建维度 | 已实现，真实操作未验证 |
 | 内容策略 | 模组级默认加单条目覆盖，单条目优先，未知内容默认拒绝并记录 | 已实现，去重日志 |
 | 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和领取 | M1 已实现，待验证 |
+| 暂存区管理界面 | 聊天点击菜单，分页查看、返还、领取、销毁 | 已实现 |
+| 完整兼容性清单 | `COMPATIBILITY.md` 加 `/dm compat` 动态加载状态 | 已实现 |
 | 内容审计 | 每 20 tick 扫描玩家周围 8 个已加载区块，容器、实体背包和物品处理器都查 | 已实现，嵌套容器递归 |
 | 主动清理 | 区块加载时清理显式拒绝的方块和实体，带每 tick 预算 | 已实现，方块实体 NBT 记录 |
 | 传送 | Waystones 选择器过滤和服务端拦截已兼容；命令和传送门规划 | M1 部分实现 |
@@ -294,8 +300,10 @@ config/dimension-management/runtime-dimensions.json
 | `/dm dump` | 输出解析后的配置和生成的数据包 |
 | `/dm export` | 刷新单文件里的服务端环境，保留 dimensions |
 | `/dm weather` | 输出每个已加载维度的 rain/thunder 状态 |
+| `/dm compat` | 输出兼容性清单和模组加载状态 |
 | `/dm audit` | 输出兼容性和内容审计报告 |
 | `/dm tp <dimension>` | 传送到指定维度 |
+| `/dm quarantine menu [page]` | 聊天点击菜单，分页查看和操作暂存条目 |
 | `/dm quarantine list` | 查看自己的暂存条目 |
 | `/dm quarantine listall` | 查看所有暂存条目 |
 | `/dm quarantine return <id>` | 返还给原玩家，要求在线 |
@@ -303,7 +311,7 @@ config/dimension-management/runtime-dimensions.json
 | `/dm quarantine destroy <id>` | 销毁暂存条目 |
 | `/dm safe-mode` | 关闭策略和 mixin，只保留维度注册 |
 
-当前已实现 `/dm list`、`/dm validate`、`/dm build`、`/dm dump`、`/dm export`、`/dm weather` 和 `/dm quarantine list|listall|return|claim|destroy`。`/dm reload`、`/dm tp`、`/dm audit`、`/dm safe-mode` 还是规划。
+当前已实现 `/dm list`、`/dm validate`、`/dm build`、`/dm dump`、`/dm export`、`/dm weather`、`/dm compat` 和 `/dm quarantine menu|list|listall|return|claim|destroy`。`/dm reload`、`/dm tp`、`/dm audit`、`/dm safe-mode` 还是规划。
 
 改世界生成、维度类型、种子后，通常需要重启或新建世界。不要指望 `/dm reload` 原地换地形。
 
@@ -469,7 +477,8 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - `CuriosCrashStore` 每 1 秒写世界目录 sidecar NBT，登录优先读 sidecar 做崩溃恢复
 - `FtbQuestsCompat` 不取消 `ClaimRewardEvent.GrantItem`，发放后下一 tick 清洗并转暂存区
 - `WaystonesCompat` 用选择菜单事件过滤目标，用 `WaystoneTeleportEvent.Before` 做服务端拦截
-- 暂存区命令：`list`、`listall`、`return`、`claim`、`destroy`
+- 暂存区命令：`menu`、`list`、`listall`、`return`、`claim`、`destroy`
+- `/dm compat` 输出兼容性清单和当前模组加载状态
 
 尚未覆盖：
 
@@ -571,6 +580,7 @@ src/main/java/.../dimensionmanagement/
     CuriosCrashStore.java
     CuriosCompat.java
   compat/
+    CompatibilityCatalog.java
     FtbQuestsCompat.java
   command/
     DmCommand.java
@@ -644,6 +654,8 @@ Get-Content -LiteralPath runclient.log -Tail 80
 | GameTest | 自动化测试 | 进 CI |
 
 ## 兼容性风险
+
+完整清单见 `COMPATIBILITY.md`，服务器内用 `/dm compat` 查看加载状态。
 
 | 类型 | 风险 | 策略 |
 |---|---|---|
