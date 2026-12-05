@@ -17,12 +17,24 @@ public final class ContentPolicyService {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final int MAX_UNKNOWN_LOGS = 4096;
+    private static volatile ContentPolicyService active;
 
     private final ConfigService configService;
     private final Set<String> loggedUnknown = ConcurrentHashMap.newKeySet();
 
     public ContentPolicyService(ConfigService configService) {
         this.configService = configService;
+        active = this;
+    }
+
+    public static boolean allowed(Level level, Identifier id, String category) {
+        ContentPolicyService service = active;
+        return service == null || service.isAllowed(level, id, category);
+    }
+
+    public static boolean allowed(Identifier dimension, Identifier id, String category) {
+        ContentPolicyService service = active;
+        return service == null || service.isAllowed(dimension, id, category);
     }
 
     public boolean isSafeMode() {

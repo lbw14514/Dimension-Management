@@ -96,6 +96,44 @@ class ContentPolicyServiceTest {
     }
 
     @Test
+    void staticAllowedUsesActivePolicyForRecipes() throws Exception {
+        Path dimensionDir = tempDir.resolve("dimensions/testmod");
+        Files.createDirectories(dimensionDir);
+        Files.writeString(dimensionDir.resolve("dim.json"), """
+                {
+                  "id": "testmod:dim",
+                  "content": {
+                    "default": "deny",
+                    "recipes": {
+                      "allow": [ "testmod:good_recipe" ],
+                      "deny": [ "testmod:bad_recipe" ]
+                    }
+                  }
+                }
+                """, StandardCharsets.UTF_8);
+
+        ConfigService service = new ConfigService(tempDir);
+        new ContentPolicyService(service);
+        Identifier dimension = Identifier.parse("testmod:dim");
+
+        assertTrue(ContentPolicyService.allowed(
+                dimension,
+                Identifier.parse("testmod:good_recipe"),
+                "recipes"
+        ));
+        assertFalse(ContentPolicyService.allowed(
+                dimension,
+                Identifier.parse("testmod:bad_recipe"),
+                "recipes"
+        ));
+        assertFalse(ContentPolicyService.allowed(
+                dimension,
+                Identifier.parse("othermod:recipe"),
+                "recipes"
+        ));
+    }
+
+    @Test
     void unconfiguredDimensionStillAllowedWhenNotInSafeMode() {
         ConfigService service = new ConfigService(tempDir);
         ContentPolicyService policyService = new ContentPolicyService(service);

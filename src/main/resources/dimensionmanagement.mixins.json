@@ -6,8 +6,12 @@
   "mixins": [
     "ChunkGeneratorMixin",
     "LevelAccessorMixin",
+    "LootTableMixin",
+    "PlacedFeatureMixin",
+    "RecipeManagerMixin",
     "ServerLevelMixin",
-    "ServerLevelWeatherMixin"
+    "ServerLevelWeatherMixin",
+    "StructureMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -51,6 +51,10 @@
 - `ServerLevelWeatherMixin` 应用成功
 - RCON 控制台中文显示为问号是编码问题，命令执行正常
 - CuriosCrashStore 单测覆盖跨维度 sidecar 读写、保留其他维度、缺文件和坏文件回退
+- 内容策略全分类 Mixin 启动成功：RecipeManager、Structure、LootTable、PlacedFeature 都应用
+- 战利品实测：允许的战利品表掉落 6 件，被拒的战利品表掉落 0 件
+- 配方静态策略单测通过
+- 结构、特征、群系入口没有做真实区块/群系回归
 - 未做玩家游戏模式、动物生成、模组嵌套容器、宠物/坐骑背包、末影箱和 Curios 的实机验证；箱子顶层物品隔离和主动清理已实测
 - 暂存区菜单带条目的返回/领取/销毁点击操作未实机验证
 - 未做玩家切维度状态、Waystones 菜单和传送、FTB、Curios 运行验证
@@ -94,7 +98,7 @@
 | 逐维度时间天气 | 固定时钟、clear/rain/thunder；天气按维度独立 | 已实现，时间跟随维度默认时钟 |
 | 逐维度结构生成开关 | `runtime-dimensions.json` 每项 `structures`，Mixin 拦截结构起点生成 | 已实现 |
 | 世界创建逐维度界面 | 外部 C++ 界面读写单文件，可新建维度 | 已实现，真实操作未验证 |
-| 内容策略 | 模组级默认加单条目覆盖，单条目优先，未知内容默认拒绝并记录 | 已实现，去重日志 |
+| 内容策略 | 模组级默认加单条目覆盖，单条目优先，全分类入口拦截 | 已实现，去重日志 |
 | 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和领取 | M1 已实现，待验证 |
 | 暂存区管理界面 | 聊天点击菜单，分页查看、返还、领取、销毁 | 已实现 |
 | 完整兼容性清单 | `COMPATIBILITY.md` 加 `/dm compat` 动态加载状态 | 已实现 |
@@ -437,6 +441,7 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 逐维度结构生成开关：单文件每项 `structures` 加 `ChunkGenerator#createStructures` Mixin。
 - 外部 C++ 界面在 `ui` 分支，读写单文件，可以新建和删除维度。
 - JUnit 测试覆盖运行时单文件解析、内容策略判定、数据包生成、preset 合并和旧配置迁移。
+- 内容策略全分类 Mixin 已接入，战利品、配方、结构、特征、群系入口都有执行点。
 - GitHub Actions 构建工作流已添加。
 
 ## M1 内容拦截、审计和兼容层已落地
@@ -453,6 +458,14 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 物品拾取：`ItemEntityPickupEvent.Pre`，物品实体直接转暂存区
 - 未配置或禁用的维度默认放行
 - 拦截提示走动作栏，带 20 tick 冷却
+
+内容策略全分类执行：
+
+- `recipes`：Mixin `RecipeManager#getRecipeFor` 三个重载，在返回阶段过滤被拒配方
+- `structures`：Mixin `Structure#generate`，被拒结构直接返回 `INVALID_START`
+- `loot`：Mixin `LootTable#getRandomItems(LootContext)` 和 `getRandomItemsRaw`，被拒战利品返回空
+- `features`：Mixin `PlacedFeature#placeWithContext`，被拒特征直接跳过
+- `biomes`：特征生成和生物生成时检查位置群系，被拒群系跳过
 
 已接入 `QuarantineStore` 和 `InventorySanitizer`：
 
@@ -495,6 +508,9 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 末影箱按维度独立存储，登录、切维度和打开菜单时过滤；关闭菜单时背包清洗也会再扫一遍。
 - 配置只支持精确 ID 和 `namespace:*`，`*` 与 `#tag` 不匹配。
 - 注册表存在性校验覆盖 blocks/items/entities/biomes/structures/features，recipes/loot 走资源目录；动态生成的内容不保证。
+- `recipes` 在服务端查询阶段过滤，客户端配方书可能仍显示被拒配方。
+- `structures` 和 `features` 只阻止新生成，不删除已经生成的内容。
+- `biomes` 只影响特征生成和生物生成，不改变地形生成，也不阻止玩家进入该群系。
 - `time` 跟着维度类型的默认时钟走，共享同一个时钟的维度会共享时间。
 - 天气切换有 `rainLevel` 渐变，不是瞬间完全消失。
 - 主动清理只清内容策略里显式拒绝的方块和实体；未知内容仍然拦截交互和进暂存，但不清方块。
@@ -587,8 +603,12 @@ src/main/java/.../dimensionmanagement/
   mixin/
     ChunkGeneratorMixin.java
     LevelAccessorMixin.java
+    LootTableMixin.java
+    PlacedFeatureMixin.java
+    RecipeManagerMixin.java
     ServerLevelMixin.java
     ServerLevelWeatherMixin.java
+    StructureMixin.java
 src/main/resources/
   dimensionmanagement.mixins.json
   data/dimensionmanagement/...

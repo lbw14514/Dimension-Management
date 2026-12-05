@@ -4,6 +4,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.wuyulbw.dimensionmanagement.config.ConfigService;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
+import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.Level;
@@ -31,6 +33,14 @@ public final class SpawnPolicyService {
         if (config == null) {
             return;
         }
+        Identifier biomeId = level.getBiome(mob.blockPosition()).unwrapKey()
+                .map(key -> key.identifier())
+                .orElse(null);
+        if (biomeId != null && !ContentPolicyService.allowed(level, biomeId, "biomes")) {
+            event.setSpawnCancelled(true);
+            return;
+        }
+
         JsonElement spawnElement = config.rules().get("spawn");
         if (spawnElement == null || !spawnElement.isJsonObject()) {
             return;
