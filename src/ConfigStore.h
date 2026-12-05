@@ -33,6 +33,12 @@ struct ServerEnvironment {
     std::vector<std::string> noiseSettings;
     std::vector<std::string> biomePresets;
     std::vector<std::string> worldPresets;
+    std::vector<std::string> items;
+    std::vector<std::string> blocks;
+    std::vector<std::string> entities;
+    std::vector<std::string> structures;
+    std::vector<std::string> features;
+    std::vector<std::string> biomes;
     std::vector<ExistingDimension> existingDimensions;
     std::vector<GameruleInfo> gamerules;
 };

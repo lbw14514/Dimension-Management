@@ -147,6 +147,12 @@ bool ConfigStore::load() {
         environment_.noiseSettings = stringArray(server, "noise_settings");
         environment_.biomePresets = stringArray(server, "biome_presets");
         environment_.worldPresets = stringArray(server, "world_presets");
+        environment_.items = stringArray(server, "items");
+        environment_.blocks = stringArray(server, "blocks");
+        environment_.entities = stringArray(server, "entities");
+        environment_.structures = stringArray(server, "structures");
+        environment_.features = stringArray(server, "features");
+        environment_.biomes = stringArray(server, "biomes");
 
         if (const auto modsIt = server.find("mods"); modsIt != server.end() && modsIt->is_array()) {
             for (const auto& modJson : *modsIt) {
@@ -301,16 +307,8 @@ bool ConfigStore::addDimension(const std::string& id, std::string& error) {
     dimensionType["id"] = firstOr(environment_.dimensionTypes, "minecraft:overworld");
     config["dimension_type"] = dimensionType;
 
-    json biomeSource = json::object();
-    biomeSource["type"] = "minecraft:multi_noise";
-    biomeSource["preset"] = firstOr(environment_.biomePresets, "minecraft:overworld");
-
-    json generator = json::object();
-    generator["type"] = "minecraft:noise";
-    generator["settings"] = firstOr(environment_.noiseSettings, "minecraft:overworld");
-    generator["biome_source"] = biomeSource;
-    config["generator"] = generator;
-
+    // 默认和原版“正常”一致，不再拼 noise+biome 组合，避免拼出全水世界
+    config["world_preset"] = "minecraft:normal";
     config["seed"] = nullptr;
     config["rules"] = json::object();
     if (const auto defaultsContent = defaults_.find("content");

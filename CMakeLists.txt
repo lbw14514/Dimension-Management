@@ -15,6 +15,7 @@ target_compile_definitions(dmui_core PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN
 add_executable(dmui WIN32
         src/main.cpp
         src/AppWindow.cpp
+        src/ContentWindow.cpp
         src/GeneratorWindow.cpp
         src/RulesWindow.cpp
 )

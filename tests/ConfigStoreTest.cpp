@@ -54,6 +54,12 @@ const char* kProfile = R"({
     "noise_settings": [ "minecraft:amplified", "minecraft:overworld" ],
     "biome_presets": [ "minecraft:overworld" ],
     "world_presets": [ "minecraft:normal" ],
+    "items": [ "minecraft:stone", "minecraft:diamond" ],
+    "blocks": [ "minecraft:stone" ],
+    "entities": [ "minecraft:pig" ],
+    "structures": [ "minecraft:village" ],
+    "features": [ "minecraft:trees" ],
+    "biomes": [ "minecraft:plains" ],
     "existing_dimensions": [
       { "id": "minecraft:overworld", "dimension_type": "minecraft:overworld", "loaded": true }
     ],
@@ -112,6 +118,12 @@ int main() {
         expect(environment.biomePresets.size() == 1, "reads biome presets");
         expect(environment.worldPresets.size() == 1, "reads world presets");
         expect(environment.worldPresets[0] == "minecraft:normal", "reads world preset id");
+        expect(environment.items.size() == 2, "reads item catalog");
+        expect(environment.blocks.size() == 1, "reads block catalog");
+        expect(environment.entities.size() == 1, "reads entity catalog");
+        expect(environment.structures.size() == 1, "reads structure catalog");
+        expect(environment.features.size() == 1, "reads feature catalog");
+        expect(environment.biomes.size() == 1, "reads biome catalog");
         expect(environment.existingDimensions.size() == 1, "reads existing dimensions");
         expect(environment.gamerules.size() == 2, "reads gamerules");
         expect(environment.gamerules[0].id == "minecraft:keep_inventory", "reads gamerule id");
@@ -143,10 +155,10 @@ int main() {
         expect(store.dimensions().size() == 3, "keeps three dimensions");
         const auto* added = find(store, "dimensionmanagement:new_test");
         expect(added != nullptr && added->source() == "managed", "new dimension is managed");
-        expect(added != nullptr && added->generatorSettings() == "minecraft:amplified",
-               "new dimension uses environment noise setting");
-        expect(added != nullptr && added->biomePreset() == "minecraft:overworld",
-               "new dimension uses environment biome preset");
+        expect(added != nullptr && added->worldPreset() == "minecraft:normal",
+               "new dimension defaults to normal world preset");
+        expect(added != nullptr && !added->hasGenerator(),
+               "new dimension does not invent a generator");
 
         expect(!store.addDimension("Bad ID", error), "rejects invalid dimension id");
         expect(!store.addDimension("dimensionmanagement:sky", error), "rejects duplicate dimension");

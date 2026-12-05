@@ -8,6 +8,7 @@
 #include <sstream>
 #include <string_view>
 
+#include "ContentWindow.h"
 #include "GeneratorWindow.h"
 #include "RulesWindow.h"
 #include "Utf8.h"
@@ -19,7 +20,8 @@ constexpr wchar_t kWindowClass[] = L"DimensionManagementUI";
 constexpr int kMargin = 12;
 constexpr int kRowHeight = 26;
 constexpr int kButtonWidth = 96;
-constexpr int kPanelHeight = 316;
+constexpr int kPanelHeightSimple = 166;
+constexpr int kPanelHeightAdvanced = 474;
 
 enum ControlId : int {
     ID_CHOOSE = 1001,
@@ -41,9 +43,29 @@ enum ControlId : int {
     ID_RULES = 1017,
     ID_WORLD_PRESET = 1018,
     ID_GENERATOR_EDIT = 1019,
+    ID_CONTENT = 1020,
+    ID_WORLD_TYPE = 1021,
+    ID_GAME_MODE = 1022,
+    ID_ADVANCED = 1023,
+    ID_DIMENSION_TYPE = 1024,
 };
 
 using json = ConfigStore::json;
+
+const char* const kWorldTypePresets[] = {
+        "minecraft:normal",
+        "minecraft:flat",
+        "minecraft:amplified",
+        "minecraft:large_biomes",
+        "minecraft:single_biome_surface",
+        "minecraft:debug_all_block_states",
+        ""
+};
+const wchar_t* const kWorldTypeLabels[] = {
+        L"正常", L"超平坦", L"放大化", L"大型生物群系", L"单一生物群系", L"调试", L"自定义"
+};
+const char* const kGameModes[] = {"", "survival", "creative", "adventure", "spectator"};
+const wchar_t* const kGameModeLabels[] = {L"继承", L"生存", L"创造", L"冒险", L"观察"};
 
 std::wstring getText(HWND control) {
     const int length = GetWindowTextLengthW(control);
@@ -102,6 +124,17 @@ void setSubItem(HWND list, int row, int column, const std::wstring& text) {
     item.iSubItem = column;
     item.pszText = copy.data();
     SendMessageW(list, LVM_SETITEMTEXTW, static_cast<WPARAM>(row), reinterpret_cast<LPARAM>(&item));
+}
+
+std::string stringValue(const json& object, const char* key, const std::string& fallback) {
+    if (!object.is_object()) {
+        return fallback;
+    }
+    const auto it = object.find(key);
+    if (it == object.end() || !it->is_string()) {
+        return fallback;
+    }
+    return it->get<std::string>();
 }
 
 std::wstring join(const std::vector<std::string>& values, size_t limit) {
@@ -263,6 +296,37 @@ LRESULT AppWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
                 case ID_RULES:
                     if (code == BN_CLICKED) {
                         onEditRules();
+                    }
+                    break;
+                case ID_CONTENT:
+                    if (code == BN_CLICKED) {
+                        onEditContent();
+                    }
+                    break;
+                case ID_WORLD_TYPE:
+                    if (code == CBN_SELCHANGE) {
+                        applyWorldType();
+                    }
+                    break;
+                case ID_GAME_MODE:
+                    if (code == CBN_SELCHANGE) {
+                        applyGameMode();
+                    }
+                    break;
+                case ID_DIMENSION_TYPE:
+                    if (code == CBN_SELCHANGE) {
+                        applyDimensionType();
+                    }
+                    break;
+                case ID_ADVANCED:
+                    if (code == BN_CLICKED) {
+                        advancedVisible_ =
+                                SendMessageW(advancedCheck_, BM_GETCHECK, 0, 0) == BST_CHECKED;
+                        if (!advancedVisible_ && SendMessageW(worldTypeCombo_, CB_GETCURSEL, 0, 0) == 6) {
+                            SendMessageW(worldTypeCombo_, CB_SETCURSEL, 0, 0);
+                            applyWorldType();
+                        }
+                        layoutControls();
                     }
                     break;
                 case ID_GENERATOR_EDIT:
@@ -454,6 +518,9 @@ void AppWindow::createControls() {
     createLabel(idLabel_, L"维度 ID");
     createLabel(sourceLabel_, L"来源");
     createLabel(seedLabel_, L"种子");
+    createLabel(worldTypeLabel_, L"世界类型");
+    createLabel(dimensionTypeLabel_, L"维度类型");
+    createLabel(gameModeLabel_, L"游戏模式");
     createLabel(typeModeLabel_, L"类型模式");
     createLabel(typeLabel_, L"维度类型");
     createLabel(worldPresetLabel_, L"世界预设");
@@ -484,6 +551,26 @@ void AppWindow::createControls() {
             WS_EX_CLIENTEDGE, L"EDIT", L"",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_SEED), instance_, nullptr
+    );
+    worldTypeCombo_ = CreateWindowExW(
+            WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_WORLD_TYPE), instance_, nullptr
+    );
+    dimensionTypeCombo_ = CreateWindowExW(
+            WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_DIMENSION_TYPE), instance_, nullptr
+    );
+    gameModeCombo_ = CreateWindowExW(
+            WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_GAME_MODE), instance_, nullptr
+    );
+    advancedCheck_ = CreateWindowExW(
+            0, L"BUTTON", L"高级选项",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_ADVANCED), instance_, nullptr
     );
     typeModeCombo_ = CreateWindowExW(
             WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
@@ -536,6 +623,11 @@ void AppWindow::createControls() {
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_RULES), instance_, nullptr
     );
+    contentButton_ = CreateWindowExW(
+            0, L"BUTTON", L"内容策略",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_CONTENT), instance_, nullptr
+    );
     statusText_ = CreateWindowExW(
             0, L"STATIC", L"",
             WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE,
@@ -545,10 +637,12 @@ void AppWindow::createControls() {
     HWND controls[] = {
             pathEdit_, chooseButton_, reloadButton_, saveButton_, listView_,
             idLabel_, idEdit_, sourceLabel_, sourceCombo_, enabledCheck_, structuresCheck_,
+            worldTypeLabel_, worldTypeCombo_, dimensionTypeLabel_, dimensionTypeCombo_,
+            gameModeLabel_, gameModeCombo_, advancedCheck_,
             seedLabel_, seedEdit_, typeModeLabel_, typeModeCombo_, typeLabel_, typeCombo_,
             worldPresetLabel_, worldPresetCombo_,
             generatorLabel_, generatorCombo_, generatorButton_, biomeLabel_, biomeCombo_,
-            newButton_, deleteButton_, environmentButton_, rulesButton_, statusText_,
+            newButton_, deleteButton_, environmentButton_, rulesButton_, contentButton_, statusText_,
     };
     for (HWND control : controls) {
         applyFont(control);
@@ -556,6 +650,12 @@ void AppWindow::createControls() {
 
     populateCombo(sourceCombo_, {"managed", "existing"}, "managed");
     populateCombo(typeModeCombo_, {"existing", "preset"}, "existing");
+    for (const wchar_t* label : kWorldTypeLabels) {
+        SendMessageW(worldTypeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+    }
+    for (const wchar_t* label : kGameModeLabels) {
+        SendMessageW(gameModeCombo_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+    }
     layoutControls();
 }
 
@@ -586,7 +686,8 @@ void AppWindow::layoutControls() {
 
     const int listY = kMargin + kRowHeight + 10;
     const int statusY = height - 24;
-    const int listHeight = std::max(140, statusY - 10 - kPanelHeight - 10 - listY);
+    const int panelHeight = advancedVisible_ ? kPanelHeightAdvanced : kPanelHeightSimple;
+    const int listHeight = std::max(140, statusY - 10 - panelHeight - 10 - listY);
     MoveWindow(listView_, kMargin, listY, width - 2 * kMargin, listHeight, TRUE);
 
     const int panelY = listY + listHeight + 10;
@@ -595,42 +696,68 @@ void AppWindow::layoutControls() {
     int y = panelY;
 
     MoveWindow(idLabel_, kMargin, y + 3, labelWidth, 20, TRUE);
-    MoveWindow(idEdit_, kMargin + labelWidth + 6, y, std::max(80, half - labelWidth - 12), 24, TRUE);
-    MoveWindow(sourceLabel_, kMargin + half, y + 3, 42, 20, TRUE);
-    MoveWindow(sourceCombo_, kMargin + half + 48, y, std::max(80, half - 48), 160, TRUE);
+    if (advancedVisible_) {
+        MoveWindow(idEdit_, kMargin + labelWidth + 6, y, std::max(80, half - labelWidth - 12), 24, TRUE);
+        MoveWindow(sourceLabel_, kMargin + half, y + 3, 42, 20, TRUE);
+        MoveWindow(sourceCombo_, kMargin + half + 48, y, std::max(80, half - 48), 160, TRUE);
+    } else {
+        MoveWindow(idEdit_, kMargin + labelWidth + 6, y, width - 2 * kMargin - labelWidth - 6, 24, TRUE);
+    }
 
     y += 30;
     MoveWindow(enabledCheck_, kMargin, y, 96, 24, TRUE);
     MoveWindow(structuresCheck_, kMargin + 104, y, 132, 24, TRUE);
     MoveWindow(seedLabel_, kMargin + 252, y + 3, 42, 20, TRUE);
-    MoveWindow(seedEdit_, kMargin + 300, y, 240, 24, TRUE);
+    MoveWindow(seedEdit_, kMargin + 300, y, 220, 24, TRUE);
+    MoveWindow(worldTypeLabel_, kMargin + 536, y + 3, 64, 20, TRUE);
+    MoveWindow(worldTypeCombo_, kMargin + 604, y, 150, 200, TRUE);
 
     y += 30;
-    MoveWindow(typeModeLabel_, kMargin, y + 3, labelWidth, 20, TRUE);
-    MoveWindow(typeModeCombo_, kMargin + labelWidth + 6, y, 120, 160, TRUE);
-    MoveWindow(typeLabel_, kMargin + 216, y + 3, labelWidth, 20, TRUE);
-    MoveWindow(typeCombo_, kMargin + 216 + labelWidth + 6, y, width - 2 * kMargin - 216 - labelWidth - 6, 200, TRUE);
+    MoveWindow(dimensionTypeLabel_, kMargin, y + 3, 64, 20, TRUE);
+    MoveWindow(dimensionTypeCombo_, kMargin + 68, y, 220, 200, TRUE);
+    MoveWindow(gameModeLabel_, kMargin + 304, y + 3, 64, 20, TRUE);
+    MoveWindow(gameModeCombo_, kMargin + 372, y, 100, 200, TRUE);
+    MoveWindow(advancedCheck_, kMargin + 492, y, 100, 24, TRUE);
 
-    y += 30;
-    MoveWindow(worldPresetLabel_, kMargin, y + 3, 90, 20, TRUE);
-    MoveWindow(worldPresetCombo_, kMargin + 96, y, width - 2 * kMargin - 96, 200, TRUE);
+    if (advancedVisible_) {
+        y += 30;
+        MoveWindow(typeModeLabel_, kMargin, y + 3, labelWidth, 20, TRUE);
+        MoveWindow(typeModeCombo_, kMargin + labelWidth + 6, y, 120, 160, TRUE);
+        MoveWindow(typeLabel_, kMargin + 216, y + 3, labelWidth, 20, TRUE);
+        MoveWindow(typeCombo_, kMargin + 216 + labelWidth + 6, y, width - 2 * kMargin - 216 - labelWidth - 6, 200, TRUE);
 
-    y += 30;
-    MoveWindow(generatorLabel_, kMargin, y + 3, 90, 20, TRUE);
-    MoveWindow(generatorCombo_, kMargin + 96, y, width - 2 * kMargin - 96 - 108, 200, TRUE);
-    MoveWindow(generatorButton_, width - kMargin - 100, y, 100, 24, TRUE);
+        y += 30;
+        MoveWindow(worldPresetLabel_, kMargin, y + 3, 90, 20, TRUE);
+        MoveWindow(worldPresetCombo_, kMargin + 96, y, width - 2 * kMargin - 96, 200, TRUE);
 
-    y += 30;
-    MoveWindow(biomeLabel_, kMargin, y + 3, 90, 20, TRUE);
-    MoveWindow(biomeCombo_, kMargin + 96, y, width - 2 * kMargin - 96, 200, TRUE);
+        y += 30;
+        MoveWindow(generatorLabel_, kMargin, y + 3, 90, 20, TRUE);
+        MoveWindow(generatorCombo_, kMargin + 96, y, width - 2 * kMargin - 96 - 108, 200, TRUE);
+        MoveWindow(generatorButton_, width - kMargin - 100, y, 100, 24, TRUE);
+
+        y += 30;
+        MoveWindow(biomeLabel_, kMargin, y + 3, 90, 20, TRUE);
+        MoveWindow(biomeCombo_, kMargin + 96, y, width - 2 * kMargin - 96, 200, TRUE);
+    }
 
     y += 34;
     MoveWindow(newButton_, kMargin, y, 100, 26, TRUE);
     MoveWindow(deleteButton_, kMargin + 108, y, 100, 26, TRUE);
     MoveWindow(environmentButton_, kMargin + 216, y, 100, 26, TRUE);
     MoveWindow(rulesButton_, kMargin + 324, y, 100, 26, TRUE);
+    MoveWindow(contentButton_, kMargin + 432, y, 100, 26, TRUE);
 
     MoveWindow(statusText_, kMargin, statusY, width - 2 * kMargin, 20, TRUE);
+
+    const int advancedShow = advancedVisible_ ? SW_SHOW : SW_HIDE;
+    for (HWND control : {
+            typeModeLabel_, typeModeCombo_, typeLabel_, typeCombo_,
+            worldPresetLabel_, worldPresetCombo_,
+            generatorLabel_, generatorCombo_, generatorButton_,
+            biomeLabel_, biomeCombo_,
+    }) {
+        ShowWindow(control, advancedShow);
+    }
 }
 
 void AppWindow::loadSettings() {
@@ -725,6 +852,7 @@ void AppWindow::loadStore() {
         populateCombo(generatorCombo_, environment.noiseSettings, "");
         populateCombo(biomeCombo_, environment.biomePresets, "");
         populateCombo(typeCombo_, environment.dimensionTypes, "");
+        populateCombo(dimensionTypeCombo_, environment.dimensionTypes, "minecraft:overworld");
         populateCombo(worldPresetCombo_, environment.worldPresets, "");
     }
     populateList();
@@ -832,15 +960,20 @@ void AppWindow::updateDetail() {
         setText(biomeCombo_, L"");
         SendMessageW(enabledCheck_, BM_SETCHECK, BST_UNCHECKED, 0);
         SendMessageW(structuresCheck_, BM_SETCHECK, BST_UNCHECKED, 0);
+        SendMessageW(worldTypeCombo_, CB_SETCURSEL, 0, 0);
+        SendMessageW(gameModeCombo_, CB_SETCURSEL, 0, 0);
+        SendMessageW(advancedCheck_, BM_SETCHECK, BST_UNCHECKED, 0);
         selectCombo(sourceCombo_, L"managed");
         selectCombo(typeModeCombo_, L"existing");
         for (HWND control : {
                 idEdit_, sourceCombo_, enabledCheck_, structuresCheck_, seedEdit_,
+                worldTypeCombo_, gameModeCombo_, advancedCheck_,
                 typeModeCombo_, typeCombo_, worldPresetCombo_, generatorCombo_,
                 generatorButton_, biomeCombo_, deleteButton_,
         }) {
             EnableWindow(control, FALSE);
         }
+        updateAdvancedVisibility();
         updatingUi_ = false;
         return;
     }
@@ -850,6 +983,36 @@ void AppWindow::updateDetail() {
     SendMessageW(enabledCheck_, BM_SETCHECK, entry->enabled() ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(structuresCheck_, BM_SETCHECK, entry->structures ? BST_CHECKED : BST_UNCHECKED, 0);
     setText(seedEdit_, utf8ToWide(entry->seed()));
+
+    int worldType = 6;
+    const std::string preset = entry->worldPreset();
+    if (!entry->hasGenerator()) {
+        for (int index = 0; index < 6; ++index) {
+            if (preset == kWorldTypePresets[index]) {
+                worldType = index;
+                break;
+            }
+        }
+        if (worldType == 6 && preset.empty()) {
+            worldType = 0;
+        }
+    }
+    SendMessageW(worldTypeCombo_, CB_SETCURSEL, worldType, 0);
+    selectCombo(dimensionTypeCombo_, utf8ToWide(entry->typeValue()));
+    const auto rulesIt = entry->config.find("rules");
+    int gameMode = 0;
+    if (rulesIt != entry->config.end() && rulesIt->is_object()) {
+        const std::string value = stringValue(*rulesIt, "game_mode", "");
+        for (int index = 1; index < 5; ++index) {
+            if (value == kGameModes[index]) {
+                gameMode = index;
+                break;
+            }
+        }
+    }
+    SendMessageW(gameModeCombo_, CB_SETCURSEL, gameMode, 0);
+    SendMessageW(advancedCheck_, BM_SETCHECK, advancedVisible_ ? BST_CHECKED : BST_UNCHECKED, 0);
+
     std::vector<std::string> modes = {"existing", "preset"};
     const auto typeIt = entry->config.find("dimension_type");
     if (typeIt != entry->config.end()
@@ -870,6 +1033,10 @@ void AppWindow::updateDetail() {
     EnableWindow(sourceCombo_, TRUE);
     EnableWindow(enabledCheck_, TRUE);
     EnableWindow(structuresCheck_, TRUE);
+    EnableWindow(worldTypeCombo_, managed);
+    EnableWindow(dimensionTypeCombo_, managed);
+    EnableWindow(gameModeCombo_, TRUE);
+    EnableWindow(advancedCheck_, managed);
     EnableWindow(seedEdit_, managed);
     EnableWindow(typeModeCombo_, managed);
     EnableWindow(typeCombo_, managed && entry->typeMode() != "raw");
@@ -878,7 +1045,91 @@ void AppWindow::updateDetail() {
     EnableWindow(generatorButton_, managed);
     EnableWindow(biomeCombo_, managed && noiseGenerator);
     EnableWindow(deleteButton_, TRUE);
+    updateAdvancedVisibility();
     updatingUi_ = false;
+}
+
+void AppWindow::updateAdvancedVisibility() {
+    const int show = advancedVisible_ ? SW_SHOW : SW_HIDE;
+    for (HWND control : {
+            sourceLabel_, sourceCombo_, enabledCheck_,
+            typeModeLabel_, typeModeCombo_, typeLabel_, typeCombo_,
+            worldPresetLabel_, worldPresetCombo_,
+            generatorLabel_, generatorCombo_, generatorButton_,
+            biomeLabel_, biomeCombo_,
+    }) {
+        ShowWindow(control, show);
+    }
+    layoutControls();
+}
+
+void AppWindow::applyWorldType() {
+    DimensionEntry* entry = currentEntry();
+    if (entry == nullptr || updatingUi_) {
+        return;
+    }
+    const int index = static_cast<int>(SendMessageW(worldTypeCombo_, CB_GETCURSEL, 0, 0));
+    if (index < 0) {
+        return;
+    }
+    if (index >= 6) {
+        advancedVisible_ = true;
+        SendMessageW(advancedCheck_, BM_SETCHECK, BST_CHECKED, 0);
+        updateAdvancedVisibility();
+        return;
+    }
+    advancedVisible_ = false;
+    SendMessageW(advancedCheck_, BM_SETCHECK, BST_UNCHECKED, 0);
+    entry->config["world_preset"] = kWorldTypePresets[index];
+    // 简单世界类型只留 preset，避免显式 generator/维度类型把世界拼成全水
+    entry->config.erase("generator");
+    entry->config.erase("dimension_type");
+    worldTypeDirty_ = false;
+    dirty_ = true;
+    updateAdvancedVisibility();
+    setStatus(L"世界类型已切换，点保存写入文件", false);
+}
+
+void AppWindow::applyDimensionType() {
+    DimensionEntry* entry = currentEntry();
+    if (entry == nullptr || updatingUi_) {
+        return;
+    }
+    const std::string id = wideToUtf8(getText(dimensionTypeCombo_));
+    if (id.empty()) {
+        return;
+    }
+    json type = json::object();
+    type["mode"] = "existing";
+    type["id"] = id;
+    entry->config["dimension_type"] = type;
+    dirty_ = true;
+    setStatus(L"维度类型已更新，点保存写入文件", false);
+}
+
+void AppWindow::applyGameMode() {
+    DimensionEntry* entry = currentEntry();
+    if (entry == nullptr || updatingUi_) {
+        return;
+    }
+    const int index = static_cast<int>(SendMessageW(gameModeCombo_, CB_GETCURSEL, 0, 0));
+    if (index < 0) {
+        return;
+    }
+    if (!entry->config.contains("rules") || !entry->config["rules"].is_object()) {
+        entry->config["rules"] = json::object();
+    }
+    json& rules = entry->config["rules"];
+    if (index == 0) {
+        rules.erase("game_mode");
+    } else {
+        rules["game_mode"] = kGameModes[index];
+    }
+    if (rules.empty()) {
+        entry->config.erase("rules");
+    }
+    dirty_ = true;
+    setStatus(L"游戏模式已更新，点保存写入文件", false);
 }
 
 bool AppWindow::commitDetail() {
@@ -916,6 +1167,7 @@ bool AppWindow::commitDetail() {
         entry->config["seed"] = wideToUtf8(seed);
     }
 
+    if (advancedVisible_) {
     const std::wstring worldPreset = trim(getText(worldPresetCombo_));
     if (worldPreset.empty()) {
         entry->config.erase("world_preset");
@@ -975,6 +1227,7 @@ bool AppWindow::commitDetail() {
                 }
             }
         }
+    }
     }
     return true;
 }
@@ -1110,6 +1363,33 @@ void AppWindow::onEditRules() {
     populateList();
     selectById(selectedId);
     setStatus(L"规则已更新，点保存写入文件", false);
+}
+
+void AppWindow::onEditContent() {
+    if (store_ == nullptr || currentIndex_ < 0) {
+        return;
+    }
+    if (!commitDetail()) {
+        return;
+    }
+    DimensionEntry* entry = currentEntry();
+    if (entry == nullptr) {
+        return;
+    }
+    json content = json::object();
+    const auto contentIt = entry->config.find("content");
+    if (contentIt != entry->config.end() && contentIt->is_object()) {
+        content = *contentIt;
+    }
+    const std::string selectedId = entry->id();
+    if (!ContentWindow::edit(hwnd_, store_->environment(), content)) {
+        return;
+    }
+    entry->config["content"] = content;
+    dirty_ = true;
+    populateList();
+    selectById(selectedId);
+    setStatus(L"内容策略已更新，点保存写入文件", false);
 }
 
 void AppWindow::onEditGenerator() {
