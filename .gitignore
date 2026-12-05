@@ -1,5 +1,8 @@
 build/
 out/
+.gradle/
+bin/
+logs/
 .vs/
 .vscode/
 CMakeUserPresets.json

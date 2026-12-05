@@ -1,17 +1,25 @@
 # Dimension Management UI
 
-外部 Windows 桌面配置编辑器，读写 Dimension Management 模组的 JSON 配置。这里不是模组本体，模组代码在 `mod` 分支。
+外部 Windows 桌面配置编辑器，读写 Dimension Management 模组的单文件运行时配置。这里不是模组本体，模组代码在 `mod` 分支。
 
 作者：雾雨卢本伟
 
+## 工作流
+
+1. 服务端先启动一次，mod 生成 `config/dimension-management/runtime-dimensions.json`。
+2. 用这个界面打开文件。
+3. 逐维度改开关、来源、种子、维度类型、生成器设置和生物群系预设。
+4. 保存，把文件放回服务端同一个位置。
+5. 重启服务端，mod 读取文件并生成数据包。
+
 ## 能做什么
 
-- 选择模组配置目录或世界目录
-- 读取 `dimensions/**/*.json` 和 `worldgen.json`
-- 逐维度编辑启用、结构生成、种子、维度类型、生成器设置、生物群系预设
-- 新建维度模板
-- 保存写回原 JSON，保留未知字段
-- 结构开关写 `worldgen.json`，不删除已经生成的结构
+- 读取单文件里的服务端环境：Minecraft/NeoForge 版本、mod 列表、维度类型、噪声设置、群系预设、世界预设、已有维度
+- 维度列表、新建维度、删除维度
+- 逐维度开关：启用、结构生成
+- 逐维度字段：来源、种子、维度类型模式、维度类型 ID/preset、生成器设置、生物群系预设
+- 维度类型、生成器设置、生物群系预设从服务端环境下拉选择，也可以手输
+- 保存时保留 `server`、`defaults` 和未知字段
 
 ## 构建
 
@@ -27,7 +35,7 @@ cmake --build build
 MSVC：
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake -S . -B build
 cmake --build build --config Release
 ```
 
@@ -43,56 +51,62 @@ MSVC 多配置加 `-C Release`：
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-## 使用
-
 运行 `build/dmui.exe`（MinGW）或 `build/Release/dmui.exe`（MSVC）。
 
-配置目录可以选：
+## 配置字段
 
-- 客户端：`.minecraft/config/dimension-management`
-- 服务器：`config/dimension-management`
-- 世界：`saves/<world>`，程序会自动进入 `dimension-management`
-
-种子按字符串保存，和模组配置一致。世界目录里的结构开关是世界自己的冻结副本，改全局 `worldgen.json` 不会回头影响旧世界。
-
-维度生成配置只在全局 `config/dimension-management/dimensions` 下生效。选世界目录时主要改 `worldgen.json`，在世界目录里新建的维度配置模组不会读取。
-
-## 配置文件
-
-`worldgen.json`：
+核心结构：
 
 ```json
 {
-  "schema_version": 1,
-  "dimensions": {
-    "minecraft:overworld": { "structures": true },
-    "dimensionmanagement:sky_realm": { "structures": false }
-  }
-}
-```
-
-维度配置示例：
-
-```json
-{
-  "id": "dimensionmanagement:sky_realm",
-  "enabled": true,
-  "source": "managed",
-  "dimension_type": { "mode": "existing", "id": "minecraft:overworld" },
-  "generator": {
-    "type": "minecraft:noise",
-    "settings": "minecraft:overworld",
-    "biome_source": { "type": "minecraft:multi_noise", "preset": "minecraft:overworld" }
+  "schema_version": 2,
+  "server": {
+    "minecraft_version": "26.1.2",
+    "neoforge_version": "26.1.2.130",
+    "mods": [],
+    "dimension_types": [],
+    "noise_settings": [],
+    "biome_presets": [],
+    "world_presets": [],
+    "existing_dimensions": []
   },
-  "seed": null,
-  "rules": {},
-  "content": {},
-  "isolation": {},
-  "travel": {}
+  "defaults": {
+    "content": { "default": "deny" }
+  },
+  "dimensions": [
+    {
+      "id": "dimensionmanagement:sky_realm",
+      "enabled": true,
+      "source": "managed",
+      "override": false,
+      "structures": false,
+      "dimension_type": { "mode": "existing", "id": "minecraft:overworld" },
+      "generator": {
+        "type": "minecraft:noise",
+        "settings": "minecraft:overworld",
+        "biome_source": { "type": "minecraft:multi_noise", "preset": "minecraft:overworld" }
+      },
+      "seed": null,
+      "rules": {},
+      "content": { "default": "deny" },
+      "isolation": {},
+      "travel": {}
+    }
+  ]
 }
 ```
+
+规则：
+
+- `source=managed`：mod 生成这个维度，必须填 `generator`。
+- `source=existing`：只挂规则、内容和结构开关，不生成维度。
+- `structures`：是否生成新结构。只影响新结构起点，不删除已有结构。
+- `seed`：字符串或 `null`。
+- `dimension_type.mode`：`existing` 用 `id`，`preset` 用 `preset`，`raw` 直接保留原对象。
+- `server` 段由 mod 在服务端重启时刷新，界面不要依赖这里的修改。
+- 单文件损坏时服务端进入安全模式，不会覆盖原文件。
 
 ## 依赖
 
 - `third_party/nlohmann/json.hpp` 3.11.2，MIT，许可证见 `third_party/nlohmann/LICENSE.MIT`
-- Windows 系统库：`comctl32`、`shell32`、`ole32`、`uuid`
+- Windows 系统库：`comctl32`、`comdlg32`、`shell32`、`ole32`、`uuid`

@@ -16,7 +16,7 @@ add_executable(dmui WIN32
         src/main.cpp
         src/AppWindow.cpp
 )
-target_link_libraries(dmui PRIVATE dmui_core comctl32 shell32 ole32 uuid)
+target_link_libraries(dmui PRIVATE dmui_core comctl32 comdlg32 shell32 ole32 uuid)
 target_compile_definitions(dmui PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 
 if (MSVC)

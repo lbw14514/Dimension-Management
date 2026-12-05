@@ -8,46 +8,83 @@
 
 namespace dmui {
 
-struct DimensionEntry {
+struct ModEntry {
     std::string id;
-    std::filesystem::path file;
+    std::string name;
+    std::string version;
+};
+
+struct ExistingDimension {
+    std::string id;
+    std::string dimensionType;
+    bool loaded = false;
+};
+
+struct ServerEnvironment {
+    std::string minecraftVersion;
+    std::string neoforgeVersion;
+    std::vector<ModEntry> mods;
+    std::vector<std::string> dimensionTypes;
+    std::vector<std::string> noiseSettings;
+    std::vector<std::string> biomePresets;
+    std::vector<std::string> worldPresets;
+    std::vector<ExistingDimension> existingDimensions;
+};
+
+struct DimensionEntry {
     nlohmann::ordered_json config;
     bool structures = true;
+
+    std::string id() const;
+    bool enabled() const;
+    std::string source() const;
+    std::string typeMode() const;
+    std::string typeValue() const;
+    bool hasGenerator() const;
+    std::string generatorType() const;
+    std::string generatorSettings() const;
+    std::string biomePreset() const;
+    std::string seed() const;
 };
 
 class ConfigStore {
 public:
     using json = nlohmann::ordered_json;
 
-    explicit ConfigStore(std::filesystem::path root);
+    explicit ConfigStore(std::filesystem::path file);
 
     bool load();
     bool save();
 
-    const std::filesystem::path& root() const { return root_; }
+    const std::filesystem::path& file() const { return file_; }
     const std::string& lastError() const { return lastError_; }
+    const ServerEnvironment& environment() const { return environment_; }
 
     std::vector<DimensionEntry>& dimensions() { return dimensions_; }
     const std::vector<DimensionEntry>& dimensions() const { return dimensions_; }
 
-    bool setStructures(const std::string& id, bool enabled);
-    bool addDimension(const std::string& id, std::string& error);
     std::string nextDimensionId() const;
+    bool addDimension(const std::string& id, std::string& error);
+    void removeDimension(size_t index);
+    bool validate(std::string& error) const;
 
     static bool isValidId(const std::string& id);
 
 private:
-    std::filesystem::path root_;
-    std::filesystem::path worldgenFile_;
-    json worldgen_;
+    friend struct DimensionEntry;
+
+    std::filesystem::path file_;
+    json root_;
+    json defaults_;
+    ServerEnvironment environment_;
     std::vector<DimensionEntry> dimensions_;
     std::string lastError_;
 
-    void loadDimensions();
-    void loadWorldgen();
-    void refreshStructures();
     static bool readJson(const std::filesystem::path& file, json& out, std::string& error);
     static bool writeJson(const std::filesystem::path& file, const json& value, std::string& error);
+    static std::string stringValue(const json& object, const char* key, const std::string& fallback = {});
+    static bool boolValue(const json& object, const char* key, bool fallback);
+    static std::vector<std::string> stringArray(const json& object, const char* key);
 };
 
 } // namespace dmui

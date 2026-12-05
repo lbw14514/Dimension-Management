@@ -2,11 +2,10 @@
 
 #include <windows.h>
 #include <commctrl.h>
-#include <objbase.h>
-#include <shlobj.h>
+#include <commdlg.h>
 
 #include <algorithm>
-#include <cstdio>
+#include <sstream>
 #include <string_view>
 
 #include "Utf8.h"
@@ -18,7 +17,7 @@ constexpr wchar_t kWindowClass[] = L"DimensionManagementUI";
 constexpr int kMargin = 12;
 constexpr int kRowHeight = 26;
 constexpr int kButtonWidth = 96;
-constexpr int kPanelHeight = 232;
+constexpr int kPanelHeight = 286;
 
 enum ControlId : int {
     ID_CHOOSE = 1001,
@@ -28,10 +27,15 @@ enum ControlId : int {
     ID_ENABLED = 1005,
     ID_STRUCTURES = 1006,
     ID_SEED = 1007,
-    ID_TYPE = 1008,
-    ID_GENERATOR = 1009,
-    ID_BIOME = 1010,
-    ID_NEW = 1011,
+    ID_NEW = 1008,
+    ID_DELETE = 1009,
+    ID_ENVIRONMENT = 1010,
+    ID_ID = 1011,
+    ID_SOURCE = 1012,
+    ID_TYPE_MODE = 1013,
+    ID_TYPE = 1014,
+    ID_GENERATOR = 1015,
+    ID_BIOME = 1016,
 };
 
 using json = ConfigStore::json;
@@ -66,72 +70,21 @@ std::wstring trim(std::wstring text) {
     return text;
 }
 
-const json* member(const json& object, const char* key) {
-    if (!object.is_object()) {
-        return nullptr;
-    }
-    const auto it = object.find(key);
-    return it == object.end() ? nullptr : &*it;
+bool isDropDownList(HWND combo) {
+    return (GetWindowLongW(combo, GWL_STYLE) & 0x0003) == CBS_DROPDOWNLIST;
 }
 
-std::string stringField(const json& object, const char* key, std::string fallback = {}) {
-    const json* value = member(object, key);
-    if (value != nullptr && value->is_string()) {
-        return value->get<std::string>();
+void selectCombo(HWND combo, const std::wstring& value) {
+    int index = static_cast<int>(SendMessageW(
+            combo,
+            CB_FINDSTRINGEXACT,
+            static_cast<WPARAM>(-1),
+            reinterpret_cast<LPARAM>(value.c_str())
+    ));
+    if (index == CB_ERR) {
+        index = SendMessageW(combo, CB_GETCOUNT, 0, 0) > 0 ? 0 : -1;
     }
-    return fallback;
-}
-
-bool boolField(const json& object, const char* key, bool fallback) {
-    const json* value = member(object, key);
-    if (value != nullptr && value->is_boolean()) {
-        return value->get<bool>();
-    }
-    return fallback;
-}
-
-std::string seedText(const json& config) {
-    const json* seed = member(config, "seed");
-    if (seed == nullptr || seed->is_null()) {
-        return {};
-    }
-    if (seed->is_string()) {
-        return seed->get<std::string>();
-    }
-    return seed->dump();
-}
-
-std::string generatorText(const json& config) {
-    const json* generator = member(config, "generator");
-    if (generator == nullptr || !generator->is_object()) {
-        return "-";
-    }
-    const std::string settings = stringField(*generator, "settings");
-    if (!settings.empty()) {
-        return settings;
-    }
-    const std::string type = stringField(*generator, "type");
-    return type.empty() ? "-" : type;
-}
-
-std::string dimensionTypeText(const json& config) {
-    const json* type = member(config, "dimension_type");
-    if (type == nullptr || !type->is_object()) {
-        return "-";
-    }
-    const std::string mode = stringField(*type, "mode");
-    if (mode == "existing") {
-        const std::string id = stringField(*type, "id");
-        return id.empty() ? "-" : id;
-    }
-    if (mode == "preset") {
-        const std::string preset = stringField(*type, "preset");
-        return preset.empty() ? "preset" : "preset:" + preset;
-    }
-    if (mode == "raw") {
-        return "raw";
-    }
-    return mode.empty() ? "-" : mode;
+    SendMessageW(combo, CB_SETCURSEL, static_cast<WPARAM>(index), 0);
 }
 
 std::wstring numberText(size_t value) {
@@ -144,6 +97,35 @@ void setSubItem(HWND list, int row, int column, const std::wstring& text) {
     item.iSubItem = column;
     item.pszText = copy.data();
     SendMessageW(list, LVM_SETITEMTEXTW, static_cast<WPARAM>(row), reinterpret_cast<LPARAM>(&item));
+}
+
+std::wstring join(const std::vector<std::string>& values, size_t limit) {
+    std::wstring result;
+    for (size_t i = 0; i < values.size() && i < limit; ++i) {
+        if (i > 0) {
+            result += L", ";
+        }
+        result += utf8ToWide(values[i]);
+    }
+    if (values.size() > limit) {
+        result += L", ...";
+    }
+    return result;
+}
+
+std::string generatorDisplay(const DimensionEntry& entry) {
+    const std::string settings = entry.generatorSettings();
+    if (!settings.empty()) {
+        return settings;
+    }
+    const std::string type = entry.generatorType();
+    return type.empty() ? "-" : type;
+}
+
+std::string typeDisplay(const DimensionEntry& entry) {
+    const std::string mode = entry.typeMode();
+    const std::string value = entry.typeValue();
+    return value.empty() ? mode : mode + ":" + value;
 }
 
 } // namespace
@@ -182,8 +164,8 @@ bool AppWindow::create(HINSTANCE instance, int showCommand) {
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            1180,
-            780,
+            1280,
+            820,
             nullptr,
             nullptr,
             instance,
@@ -232,8 +214,8 @@ LRESULT AppWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         case WM_GETMINMAXINFO: {
             auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
-            info->ptMinTrackSize.x = 1000;
-            info->ptMinTrackSize.y = 680;
+            info->ptMinTrackSize.x = 1080;
+            info->ptMinTrackSize.y = 760;
             return 0;
         }
         case WM_COMMAND: {
@@ -245,7 +227,7 @@ LRESULT AppWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
             switch (id) {
                 case ID_CHOOSE:
                     if (code == BN_CLICKED) {
-                        chooseRootFolder();
+                        chooseProfileFile();
                     }
                     break;
                 case ID_RELOAD:
@@ -263,6 +245,16 @@ LRESULT AppWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
                         onNewDimension();
                     }
                     break;
+                case ID_DELETE:
+                    if (code == BN_CLICKED) {
+                        onDeleteDimension();
+                    }
+                    break;
+                case ID_ENVIRONMENT:
+                    if (code == BN_CLICKED) {
+                        showEnvironment();
+                    }
+                    break;
                 case ID_ENABLED:
                 case ID_STRUCTURES:
                     if (code == BN_CLICKED) {
@@ -270,13 +262,35 @@ LRESULT AppWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
                         commitDetail();
                     }
                     break;
+                case ID_ID:
                 case ID_SEED:
-                case ID_TYPE:
-                case ID_GENERATOR:
-                case ID_BIOME:
                     if (code == EN_CHANGE) {
                         dirty_ = true;
                     } else if (code == EN_KILLFOCUS) {
+                        commitDetail();
+                    }
+                    break;
+                case ID_SOURCE:
+                    if (code == CBN_SELCHANGE) {
+                        dirty_ = true;
+                        commitDetail();
+                        updateDetail();
+                    }
+                    break;
+                case ID_TYPE_MODE:
+                    if (code == CBN_SELCHANGE) {
+                        dirty_ = true;
+                        commitDetail();
+                        updateDetail();
+                    }
+                    break;
+                case ID_TYPE:
+                case ID_GENERATOR:
+                case ID_BIOME:
+                    if (code == CBN_EDITCHANGE || code == CBN_SELCHANGE) {
+                        dirty_ = true;
+                    }
+                    if (code == CBN_SELCHANGE || code == CBN_KILLFOCUS) {
                         commitDetail();
                     }
                     break;
@@ -365,7 +379,7 @@ void AppWindow::createControls() {
             0, 0, 0, 0, hwnd_, nullptr, instance_, nullptr
     );
     chooseButton_ = CreateWindowExW(
-            0, L"BUTTON", L"选择目录",
+            0, L"BUTTON", L"打开文件",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_CHOOSE), instance_, nullptr
     );
@@ -393,23 +407,26 @@ void AppWindow::createControls() {
     LVCOLUMNW column{};
     column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
     column.pszText = const_cast<wchar_t*>(L"维度 ID");
-    column.cx = 320;
+    column.cx = 300;
     ListView_InsertColumn(listView_, 0, &column);
+    column.pszText = const_cast<wchar_t*>(L"来源");
+    column.cx = 80;
+    ListView_InsertColumn(listView_, 1, &column);
     column.pszText = const_cast<wchar_t*>(L"启用");
     column.cx = 60;
-    ListView_InsertColumn(listView_, 1, &column);
-    column.pszText = const_cast<wchar_t*>(L"结构生成");
-    column.cx = 80;
     ListView_InsertColumn(listView_, 2, &column);
-    column.pszText = const_cast<wchar_t*>(L"生成器");
-    column.cx = 200;
+    column.pszText = const_cast<wchar_t*>(L"结构");
+    column.cx = 60;
     ListView_InsertColumn(listView_, 3, &column);
-    column.pszText = const_cast<wchar_t*>(L"维度类型");
-    column.cx = 220;
+    column.pszText = const_cast<wchar_t*>(L"生成器");
+    column.cx = 180;
     ListView_InsertColumn(listView_, 4, &column);
-    column.pszText = const_cast<wchar_t*>(L"种子");
-    column.cx = 140;
+    column.pszText = const_cast<wchar_t*>(L"维度类型");
+    column.cx = 200;
     ListView_InsertColumn(listView_, 5, &column);
+    column.pszText = const_cast<wchar_t*>(L"种子");
+    column.cx = 120;
+    ListView_InsertColumn(listView_, 6, &column);
 
     const auto createLabel = [this](HWND& target, const wchar_t* text) {
         target = CreateWindowExW(
@@ -419,22 +436,23 @@ void AppWindow::createControls() {
         );
     };
     createLabel(idLabel_, L"维度 ID");
-    createLabel(fileLabel_, L"文件");
+    createLabel(sourceLabel_, L"来源");
     createLabel(seedLabel_, L"种子");
+    createLabel(typeModeLabel_, L"类型模式");
     createLabel(typeLabel_, L"维度类型");
     createLabel(generatorLabel_, L"生成器设置");
     createLabel(biomeLabel_, L"生物群系预设");
 
-    const auto createReadOnly = [this](HWND& target) {
-        target = CreateWindowExW(
-                WS_EX_CLIENTEDGE, L"EDIT", L"",
-                WS_CHILD | WS_VISIBLE | ES_READONLY | ES_AUTOHSCROLL,
-                0, 0, 0, 0, hwnd_, nullptr, instance_, nullptr
-        );
-    };
-    createReadOnly(idValue_);
-    createReadOnly(fileValue_);
-
+    idEdit_ = CreateWindowExW(
+            WS_EX_CLIENTEDGE, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_ID), instance_, nullptr
+    );
+    sourceCombo_ = CreateWindowExW(
+            WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_SOURCE), instance_, nullptr
+    );
     enabledCheck_ = CreateWindowExW(
             0, L"BUTTON", L"启用",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
@@ -445,23 +463,46 @@ void AppWindow::createControls() {
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_STRUCTURES), instance_, nullptr
     );
-
-    const auto createEdit = [this](HWND& target, int id) {
-        target = CreateWindowExW(
-                WS_EX_CLIENTEDGE, L"EDIT", L"",
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
-                0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(id), instance_, nullptr
-        );
-    };
-    createEdit(seedEdit_, ID_SEED);
-    createEdit(typeEdit_, ID_TYPE);
-    createEdit(generatorEdit_, ID_GENERATOR);
-    createEdit(biomeEdit_, ID_BIOME);
+    seedEdit_ = CreateWindowExW(
+            WS_EX_CLIENTEDGE, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_SEED), instance_, nullptr
+    );
+    typeModeCombo_ = CreateWindowExW(
+            WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_TYPE_MODE), instance_, nullptr
+    );
+    typeCombo_ = CreateWindowExW(
+            WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_TYPE), instance_, nullptr
+    );
+    generatorCombo_ = CreateWindowExW(
+            WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_GENERATOR), instance_, nullptr
+    );
+    biomeCombo_ = CreateWindowExW(
+            WS_EX_CLIENTEDGE, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWN | WS_VSCROLL,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_BIOME), instance_, nullptr
+    );
 
     newButton_ = CreateWindowExW(
             0, L"BUTTON", L"新建维度",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_NEW), instance_, nullptr
+    );
+    deleteButton_ = CreateWindowExW(
+            0, L"BUTTON", L"删除维度",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_DELETE), instance_, nullptr
+    );
+    environmentButton_ = CreateWindowExW(
+            0, L"BUTTON", L"环境信息",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_ENVIRONMENT), instance_, nullptr
     );
     statusText_ = CreateWindowExW(
             0, L"STATIC", L"",
@@ -471,13 +512,17 @@ void AppWindow::createControls() {
 
     HWND controls[] = {
             pathEdit_, chooseButton_, reloadButton_, saveButton_, listView_,
-            idLabel_, idValue_, fileLabel_, fileValue_, enabledCheck_, structuresCheck_,
-            seedLabel_, seedEdit_, typeLabel_, typeEdit_, generatorLabel_, generatorEdit_,
-            biomeLabel_, biomeEdit_, newButton_, statusText_,
+            idLabel_, idEdit_, sourceLabel_, sourceCombo_, enabledCheck_, structuresCheck_,
+            seedLabel_, seedEdit_, typeModeLabel_, typeModeCombo_, typeLabel_, typeCombo_,
+            generatorLabel_, generatorCombo_, biomeLabel_, biomeCombo_,
+            newButton_, deleteButton_, environmentButton_, statusText_,
     };
     for (HWND control : controls) {
         applyFont(control);
     }
+
+    populateCombo(sourceCombo_, {"managed", "existing"}, "managed");
+    populateCombo(typeModeCombo_, {"existing", "preset"}, "existing");
     layoutControls();
 }
 
@@ -517,9 +562,9 @@ void AppWindow::layoutControls() {
     int y = panelY;
 
     MoveWindow(idLabel_, kMargin, y + 3, labelWidth, 20, TRUE);
-    MoveWindow(idValue_, kMargin + labelWidth + 6, y, std::max(80, half - labelWidth - 12), 24, TRUE);
-    MoveWindow(fileLabel_, kMargin + half, y + 3, 42, 20, TRUE);
-    MoveWindow(fileValue_, kMargin + half + 48, y, std::max(60, half - 48), 24, TRUE);
+    MoveWindow(idEdit_, kMargin + labelWidth + 6, y, std::max(80, half - labelWidth - 12), 24, TRUE);
+    MoveWindow(sourceLabel_, kMargin + half, y + 3, 42, 20, TRUE);
+    MoveWindow(sourceCombo_, kMargin + half + 48, y, std::max(80, half - 48), 160, TRUE);
 
     y += 30;
     MoveWindow(enabledCheck_, kMargin, y, 96, 24, TRUE);
@@ -528,19 +573,24 @@ void AppWindow::layoutControls() {
     MoveWindow(seedEdit_, kMargin + 300, y, 240, 24, TRUE);
 
     y += 30;
-    MoveWindow(typeLabel_, kMargin, y + 3, labelWidth, 20, TRUE);
-    MoveWindow(typeEdit_, kMargin + labelWidth + 6, y, width - 2 * kMargin - labelWidth - 6, 24, TRUE);
+    MoveWindow(typeModeLabel_, kMargin, y + 3, labelWidth, 20, TRUE);
+    MoveWindow(typeModeCombo_, kMargin + labelWidth + 6, y, 120, 160, TRUE);
+    MoveWindow(typeLabel_, kMargin + 216, y + 3, labelWidth, 20, TRUE);
+    MoveWindow(typeCombo_, kMargin + 216 + labelWidth + 6, y, width - 2 * kMargin - 216 - labelWidth - 6, 200, TRUE);
 
     y += 30;
     MoveWindow(generatorLabel_, kMargin, y + 3, 90, 20, TRUE);
-    MoveWindow(generatorEdit_, kMargin + 96, y, width - 2 * kMargin - 96, 24, TRUE);
+    MoveWindow(generatorCombo_, kMargin + 96, y, width - 2 * kMargin - 96, 200, TRUE);
 
     y += 30;
     MoveWindow(biomeLabel_, kMargin, y + 3, 90, 20, TRUE);
-    MoveWindow(biomeEdit_, kMargin + 96, y, width - 2 * kMargin - 96, 24, TRUE);
+    MoveWindow(biomeCombo_, kMargin + 96, y, width - 2 * kMargin - 96, 200, TRUE);
 
     y += 34;
     MoveWindow(newButton_, kMargin, y, 100, 26, TRUE);
+    MoveWindow(deleteButton_, kMargin + 108, y, 100, 26, TRUE);
+    MoveWindow(environmentButton_, kMargin + 216, y, 100, 26, TRUE);
+
     MoveWindow(statusText_, kMargin, statusY, width - 2 * kMargin, 20, TRUE);
 }
 
@@ -556,24 +606,28 @@ void AppWindow::loadSettings() {
     wchar_t buffer[32768]{};
     GetPrivateProfileStringW(
             L"ui",
-            L"root",
+            L"file",
             L"",
             buffer,
             static_cast<DWORD>(sizeof(buffer) / sizeof(buffer[0])),
             settingsFile_.c_str()
     );
 
-    std::filesystem::path root(buffer);
-    if (root.empty()) {
-        root = std::filesystem::path(appData) / ".minecraft" / "config" / "dimension-management";
+    std::filesystem::path file(buffer);
+    if (file.empty()) {
+        file = std::filesystem::path(appData)
+                / ".minecraft"
+                / "config"
+                / "dimension-management"
+                / "runtime-dimensions.json";
     }
 
-    setText(pathEdit_, root.wstring());
+    setText(pathEdit_, file.wstring());
     std::error_code error;
-    if (std::filesystem::is_directory(root, error)) {
+    if (std::filesystem::is_regular_file(file, error)) {
         loadStore();
     } else {
-        setStatus(L"请选择 dimension-management 配置目录", false);
+        setStatus(L"请先让服务端生成 runtime-dimensions.json，再点打开文件", false);
     }
 }
 
@@ -583,50 +637,56 @@ void AppWindow::saveSettings() {
     }
     std::error_code error;
     std::filesystem::create_directories(settingsFile_.parent_path(), error);
-    const std::wstring root = getText(pathEdit_);
-    WritePrivateProfileStringW(L"ui", L"root", root.c_str(), settingsFile_.c_str());
+    const std::wstring file = getText(pathEdit_);
+    WritePrivateProfileStringW(L"ui", L"file", file.c_str(), settingsFile_.c_str());
 }
 
-void AppWindow::chooseRootFolder() {
+void AppWindow::chooseProfileFile() {
     if (!confirmDiscard()) {
         return;
     }
 
-    BROWSEINFOW browse{};
-    browse.hwndOwner = hwnd_;
-    browse.lpszTitle = L"选择 dimension-management 配置目录或世界目录";
-    browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-    PIDLIST_ABSOLUTE item = SHBrowseForFolderW(&browse);
-    if (item == nullptr) {
+    wchar_t buffer[32768]{};
+    const std::wstring current = getText(pathEdit_);
+    if (!current.empty()) {
+        lstrcpynW(buffer, current.c_str(), 32768);
+    }
+
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = hwnd_;
+    dialog.lpstrFilter = L"运行时维度配置\0runtime-dimensions.json\0JSON 文件\0*.json\0所有文件\0*.*\0\0";
+    dialog.lpstrFile = buffer;
+    dialog.nMaxFile = 32768;
+    dialog.lpstrTitle = L"打开 runtime-dimensions.json";
+    dialog.lpstrDefExt = L"json";
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&dialog)) {
         return;
     }
 
-    wchar_t selected[MAX_PATH]{};
-    if (SHGetPathFromIDListW(item, selected)) {
-        std::filesystem::path root(selected);
-        const std::filesystem::path nested = root / "dimension-management";
-        std::error_code error;
-        if (std::filesystem::is_directory(nested, error)) {
-            root = nested;
-        }
-        setText(pathEdit_, root.wstring());
-        saveSettings();
-        loadStore();
-    }
-    CoTaskMemFree(item);
+    setText(pathEdit_, buffer);
+    saveSettings();
+    loadStore();
 }
 
 void AppWindow::loadStore() {
-    const std::wstring rootText = getText(pathEdit_);
-    if (rootText.empty()) {
+    const std::wstring fileText = getText(pathEdit_);
+    if (fileText.empty()) {
         store_.reset();
         populateList();
-        setStatus(L"请选择 dimension-management 配置目录", true);
+        setStatus(L"请选择 runtime-dimensions.json", true);
         return;
     }
 
-    store_ = std::make_unique<ConfigStore>(std::filesystem::path(rootText));
+    store_ = std::make_unique<ConfigStore>(std::filesystem::path(fileText));
     const bool loaded = store_->load();
+    if (loaded) {
+        const ServerEnvironment& environment = store_->environment();
+        populateCombo(generatorCombo_, environment.noiseSettings, "");
+        populateCombo(biomeCombo_, environment.biomePresets, "");
+        populateCombo(typeCombo_, environment.dimensionTypes, "");
+    }
     populateList();
     updateTitle();
     dirty_ = false;
@@ -644,6 +704,38 @@ void AppWindow::loadStore() {
     setStatus(L"已加载 " + numberText(store_->dimensions().size()) + L" 个维度", false);
 }
 
+void AppWindow::populateCombo(
+        HWND combo,
+        const std::vector<std::string>& values,
+        const std::string& current
+) {
+    if (combo == nullptr) {
+        return;
+    }
+    SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+    for (const std::string& value : values) {
+        const std::wstring wide = utf8ToWide(value);
+        SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wide.c_str()));
+    }
+    if (isDropDownList(combo)) {
+        selectCombo(combo, utf8ToWide(current));
+    } else {
+        setText(combo, utf8ToWide(current));
+    }
+}
+
+void AppWindow::refreshTypeCombo() {
+    const std::string mode = wideToUtf8(getText(typeModeCombo_));
+    std::vector<std::string> values;
+    if (store_ != nullptr && (mode == "existing" || mode == "preset")) {
+        values = store_->environment().dimensionTypes;
+    }
+    const DimensionEntry* entry = currentEntry();
+    const std::string current = entry == nullptr ? std::string() : entry->typeValue();
+    populateCombo(typeCombo_, values, mode == "raw" ? std::string() : current);
+    EnableWindow(typeCombo_, mode != "raw");
+}
+
 void AppWindow::populateList() {
     if (listView_ == nullptr) {
         return;
@@ -656,18 +748,19 @@ void AppWindow::populateList() {
     if (store_ != nullptr) {
         int row = 0;
         for (const DimensionEntry& entry : store_->dimensions()) {
-            const std::wstring id = utf8ToWide(entry.id);
+            const std::wstring id = utf8ToWide(entry.id());
             LVITEMW item{};
             item.mask = LVIF_TEXT;
             item.iItem = row;
             item.pszText = const_cast<wchar_t*>(id.c_str());
             SendMessageW(listView_, LVM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&item));
 
-            setSubItem(listView_, row, 1, boolField(entry.config, "enabled", true) ? L"是" : L"否");
-            setSubItem(listView_, row, 2, entry.structures ? L"是" : L"否");
-            setSubItem(listView_, row, 3, utf8ToWide(generatorText(entry.config)));
-            setSubItem(listView_, row, 4, utf8ToWide(dimensionTypeText(entry.config)));
-            setSubItem(listView_, row, 5, utf8ToWide(seedText(entry.config)));
+            setSubItem(listView_, row, 1, utf8ToWide(entry.source()));
+            setSubItem(listView_, row, 2, entry.enabled() ? L"是" : L"否");
+            setSubItem(listView_, row, 3, entry.structures ? L"是" : L"否");
+            setSubItem(listView_, row, 4, utf8ToWide(generatorDisplay(entry)));
+            setSubItem(listView_, row, 5, utf8ToWide(typeDisplay(entry)));
+            setSubItem(listView_, row, 6, utf8ToWide(entry.seed()));
             ++row;
         }
     }
@@ -689,135 +782,133 @@ void AppWindow::populateList() {
 void AppWindow::updateDetail() {
     const DimensionEntry* entry = currentEntry();
     updatingUi_ = true;
-    currentHasGeneratorSettings_ = false;
-    currentHasBiomePreset_ = false;
 
     if (entry == nullptr) {
-        setText(idValue_, L"");
-        setText(fileValue_, L"");
+        setText(idEdit_, L"");
         setText(seedEdit_, L"");
-        setText(typeEdit_, L"");
-        setText(generatorEdit_, L"");
-        setText(biomeEdit_, L"");
+        setText(typeCombo_, L"");
+        setText(generatorCombo_, L"");
+        setText(biomeCombo_, L"");
         SendMessageW(enabledCheck_, BM_SETCHECK, BST_UNCHECKED, 0);
         SendMessageW(structuresCheck_, BM_SETCHECK, BST_UNCHECKED, 0);
-        for (HWND control : {enabledCheck_, seedEdit_, typeEdit_, generatorEdit_, biomeEdit_, structuresCheck_}) {
+        selectCombo(sourceCombo_, L"managed");
+        selectCombo(typeModeCombo_, L"existing");
+        for (HWND control : {
+                idEdit_, sourceCombo_, enabledCheck_, structuresCheck_, seedEdit_,
+                typeModeCombo_, typeCombo_, generatorCombo_, biomeCombo_, deleteButton_,
+        }) {
             EnableWindow(control, FALSE);
         }
         updatingUi_ = false;
         return;
     }
 
-    const bool hasFile = !entry->file.empty();
-    setText(idValue_, utf8ToWide(entry->id));
-    setText(fileValue_, hasFile ? entry->file.wstring() : std::wstring(L"(仅 worldgen.json)"));
-    SendMessageW(enabledCheck_, BM_SETCHECK, boolField(entry->config, "enabled", true) ? BST_CHECKED : BST_UNCHECKED, 0);
+    setText(idEdit_, utf8ToWide(entry->id()));
+    selectCombo(sourceCombo_, utf8ToWide(entry->source()));
+    SendMessageW(enabledCheck_, BM_SETCHECK, entry->enabled() ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(structuresCheck_, BM_SETCHECK, entry->structures ? BST_CHECKED : BST_UNCHECKED, 0);
-    setText(seedEdit_, utf8ToWide(seedText(entry->config)));
-
-    const json* type = member(entry->config, "dimension_type");
-    std::string mode;
-    std::string typeValue;
-    if (type != nullptr && type->is_object()) {
-        mode = stringField(*type, "mode");
-        if (mode == "existing") {
-            typeValue = stringField(*type, "id");
-        } else if (mode == "preset") {
-            typeValue = stringField(*type, "preset");
-        } else {
-            typeValue = mode;
-        }
+    setText(seedEdit_, utf8ToWide(entry->seed()));
+    std::vector<std::string> modes = {"existing", "preset"};
+    const auto typeIt = entry->config.find("dimension_type");
+    if (typeIt != entry->config.end()
+            && typeIt->is_object()
+            && typeIt->contains("raw")
+            && (*typeIt)["raw"].is_object()) {
+        modes.push_back("raw");
     }
-    setText(typeEdit_, utf8ToWide(typeValue));
+    populateCombo(typeModeCombo_, modes, entry->typeMode());
+    refreshTypeCombo();
+    populateCombo(generatorCombo_, store_->environment().noiseSettings, entry->generatorSettings());
+    populateCombo(biomeCombo_, store_->environment().biomePresets, entry->biomePreset());
 
-    const json* generator = member(entry->config, "generator");
-    if (generator != nullptr && generator->is_object()) {
-        const json* settings = member(*generator, "settings");
-        if (settings != nullptr && settings->is_string()) {
-            currentHasGeneratorSettings_ = true;
-            setText(generatorEdit_, utf8ToWide(settings->get<std::string>()));
-        } else {
-            setText(generatorEdit_, utf8ToWide(stringField(*generator, "type", "-")));
-        }
-
-        const json* biomeSource = member(*generator, "biome_source");
-        if (biomeSource != nullptr && biomeSource->is_object()) {
-            const json* preset = member(*biomeSource, "preset");
-            if (preset != nullptr && preset->is_string()) {
-                currentHasBiomePreset_ = true;
-                setText(biomeEdit_, utf8ToWide(preset->get<std::string>()));
-            }
-        }
-    } else {
-        setText(generatorEdit_, L"");
-    }
-    if (!currentHasBiomePreset_) {
-        setText(biomeEdit_, L"");
-    }
-
-    EnableWindow(enabledCheck_, hasFile);
-    EnableWindow(seedEdit_, hasFile);
-    EnableWindow(typeEdit_, hasFile && (mode == "existing" || mode == "preset"));
-    EnableWindow(generatorEdit_, hasFile && currentHasGeneratorSettings_);
-    EnableWindow(biomeEdit_, hasFile && currentHasBiomePreset_);
+    const bool managed = entry->source() == "managed";
+    EnableWindow(idEdit_, TRUE);
+    EnableWindow(sourceCombo_, TRUE);
+    EnableWindow(enabledCheck_, TRUE);
     EnableWindow(structuresCheck_, TRUE);
+    EnableWindow(seedEdit_, managed);
+    EnableWindow(typeModeCombo_, managed);
+    EnableWindow(typeCombo_, managed && entry->typeMode() != "raw");
+    EnableWindow(generatorCombo_, managed);
+    EnableWindow(biomeCombo_, managed);
+    EnableWindow(deleteButton_, TRUE);
     updatingUi_ = false;
 }
 
 bool AppWindow::commitDetail() {
     DimensionEntry* entry = currentEntry();
-    if (entry == nullptr) {
+    if (entry == nullptr || updatingUi_) {
         return true;
     }
 
+    const std::wstring idText = trim(getText(idEdit_));
+    const std::string id = wideToUtf8(idText);
+    if (!ConfigStore::isValidId(id)) {
+        setStatus(L"维度 ID 必须是小写 namespace:path，不能包含 ..", true);
+        return false;
+    }
+    if (store_ != nullptr) {
+        const auto& dimensions = store_->dimensions();
+        for (size_t index = 0; index < dimensions.size(); ++index) {
+            if (static_cast<int>(index) != currentIndex_ && dimensions[index].id() == id) {
+                setStatus(L"重复维度 ID：" + utf8ToWide(id), true);
+                return false;
+            }
+        }
+    }
+
+    entry->config["id"] = id;
     entry->structures = SendMessageW(structuresCheck_, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    if (entry->file.empty()) {
-        return true;
-    }
-
-    json& config = entry->config;
-    config["enabled"] = SendMessageW(enabledCheck_, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    entry->config["structures"] = entry->structures;
+    entry->config["enabled"] = SendMessageW(enabledCheck_, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    entry->config["source"] = wideToUtf8(getText(sourceCombo_));
 
     const std::wstring seed = trim(getText(seedEdit_));
     if (seed.empty()) {
-        config["seed"] = nullptr;
+        entry->config["seed"] = nullptr;
     } else {
-        config["seed"] = wideToUtf8(seed);
+        entry->config["seed"] = wideToUtf8(seed);
     }
 
-    const std::wstring type = trim(getText(typeEdit_));
-    if (!type.empty()) {
-        json* typeObject = nullptr;
-        const auto typeIt = config.find("dimension_type");
-        if (typeIt != config.end() && typeIt->is_object()) {
-            typeObject = &*typeIt;
-        } else {
-            config["dimension_type"] = json::object();
-            typeObject = &config["dimension_type"];
-            (*typeObject)["mode"] = "existing";
-        }
-        const std::string mode = stringField(*typeObject, "mode");
-        if (mode == "existing") {
-            (*typeObject)["id"] = wideToUtf8(type);
-        } else if (mode == "preset") {
-            (*typeObject)["preset"] = wideToUtf8(type);
-        }
+    const std::string mode = wideToUtf8(getText(typeModeCombo_));
+    const std::string typeValue = wideToUtf8(trim(getText(typeCombo_)));
+    if (!entry->config.contains("dimension_type") || !entry->config["dimension_type"].is_object()) {
+        entry->config["dimension_type"] = json::object();
+    }
+    json& type = entry->config["dimension_type"];
+    type["mode"] = mode;
+    if (mode == "existing" && !typeValue.empty()) {
+        type["id"] = typeValue;
+        type.erase("preset");
+        type.erase("raw");
+    } else if (mode == "preset" && !typeValue.empty()) {
+        type["preset"] = typeValue;
+        type.erase("id");
+        type.erase("raw");
     }
 
-    if (currentHasGeneratorSettings_ && config.contains("generator") && config["generator"].is_object()) {
-        const std::wstring settings = trim(getText(generatorEdit_));
+    if (entry->config["source"] == "managed") {
+        if (!entry->config.contains("generator") || !entry->config["generator"].is_object()) {
+            entry->config["generator"] = json::object();
+        }
+        json& generator = entry->config["generator"];
+        if (!generator.contains("type") || !generator["type"].is_string()) {
+            generator["type"] = "minecraft:noise";
+        }
+        const std::wstring settings = trim(getText(generatorCombo_));
         if (!settings.empty()) {
-            config["generator"]["settings"] = wideToUtf8(settings);
+            generator["settings"] = wideToUtf8(settings);
         }
-    }
-
-    if (currentHasBiomePreset_ && config.contains("generator") && config["generator"].is_object()) {
-        json& generator = config["generator"];
-        if (generator.contains("biome_source") && generator["biome_source"].is_object()) {
-            const std::wstring preset = trim(getText(biomeEdit_));
-            if (!preset.empty()) {
-                generator["biome_source"]["preset"] = wideToUtf8(preset);
+        const std::wstring biome = trim(getText(biomeCombo_));
+        if (!biome.empty()) {
+            if (!generator.contains("biome_source") || !generator["biome_source"].is_object()) {
+                generator["biome_source"] = json::object();
             }
+            json& biomeSource = generator["biome_source"];
+            if (!biomeSource.contains("type") || !biomeSource["type"].is_string()) {
+                biomeSource["type"] = "minecraft:multi_noise";
+            }
+            biomeSource["preset"] = wideToUtf8(biome);
         }
     }
     return true;
@@ -829,7 +920,7 @@ void AppWindow::selectById(const std::string& id) {
     }
     const auto& dimensions = store_->dimensions();
     for (int index = 0; index < static_cast<int>(dimensions.size()); ++index) {
-        if (dimensions[static_cast<size_t>(index)].id != id) {
+        if (dimensions[static_cast<size_t>(index)].id() != id) {
             continue;
         }
         updatingUi_ = true;
@@ -849,7 +940,7 @@ void AppWindow::selectById(const std::string& id) {
 
 void AppWindow::onSave() {
     if (store_ == nullptr) {
-        setStatus(L"请选择配置目录", true);
+        setStatus(L"请先打开 runtime-dimensions.json", true);
         return;
     }
     if (!commitDetail()) {
@@ -857,7 +948,7 @@ void AppWindow::onSave() {
     }
 
     const DimensionEntry* entry = currentEntry();
-    const std::string selectedId = entry == nullptr ? std::string() : entry->id;
+    const std::string selectedId = entry == nullptr ? std::string() : entry->id();
     if (!store_->save()) {
         const std::wstring error = utf8ToWide(store_->lastError());
         setStatus(L"保存失败：" + error, true);
@@ -883,7 +974,7 @@ void AppWindow::onReload() {
 
 void AppWindow::onNewDimension() {
     if (store_ == nullptr) {
-        setStatus(L"请选择配置目录", true);
+        setStatus(L"请先打开 runtime-dimensions.json", true);
         return;
     }
     if (!commitDetail()) {
@@ -905,10 +996,63 @@ void AppWindow::onNewDimension() {
     setStatus(L"已创建 " + utf8ToWide(id) + L"，修改后点保存", false);
 }
 
+void AppWindow::onDeleteDimension() {
+    if (store_ == nullptr || currentIndex_ < 0) {
+        return;
+    }
+    const DimensionEntry* entry = currentEntry();
+    if (entry == nullptr) {
+        return;
+    }
+    const std::wstring id = utf8ToWide(entry->id());
+    if (MessageBoxW(
+            hwnd_,
+            (L"删除维度 " + id + L"？保存后生效。").c_str(),
+            L"删除维度",
+            MB_YESNO | MB_ICONWARNING
+    ) != IDYES) {
+        return;
+    }
+
+    store_->removeDimension(static_cast<size_t>(currentIndex_));
+    dirty_ = true;
+    populateList();
+    setStatus(L"已删除 " + id + L"，点保存写入文件", false);
+}
+
+void AppWindow::showEnvironment() {
+    if (store_ == nullptr) {
+        setStatus(L"请先打开 runtime-dimensions.json", true);
+        return;
+    }
+    const ServerEnvironment& environment = store_->environment();
+    std::wostringstream out;
+    out << L"Minecraft: " << utf8ToWide(environment.minecraftVersion) << L"\n";
+    out << L"NeoForge: " << utf8ToWide(environment.neoforgeVersion) << L"\n";
+    out << L"模组: " << environment.mods.size() << L"\n";
+    out << L"维度类型: " << environment.dimensionTypes.size() << L"\n";
+    out << L"噪声设置: " << environment.noiseSettings.size() << L"\n";
+    out << L"群系预设: " << environment.biomePresets.size() << L"\n";
+    out << L"世界预设: " << environment.worldPresets.size() << L"\n";
+    out << L"已有维度: " << environment.existingDimensions.size() << L"\n\n";
+    out << L"维度类型列表:\n" << join(environment.dimensionTypes, 20) << L"\n\n";
+    out << L"噪声设置列表:\n" << join(environment.noiseSettings, 20) << L"\n\n";
+    out << L"群系预设列表:\n" << join(environment.biomePresets, 20) << L"\n\n";
+    out << L"模组列表:\n";
+    for (size_t index = 0; index < environment.mods.size() && index < 40; ++index) {
+        const ModEntry& mod = environment.mods[index];
+        out << utf8ToWide(mod.id) << L" " << utf8ToWide(mod.version) << L"\n";
+    }
+    if (environment.mods.size() > 40) {
+        out << L"...\n";
+    }
+    MessageBoxW(hwnd_, out.str().c_str(), L"服务端环境", MB_OK | MB_ICONINFORMATION);
+}
+
 void AppWindow::updateTitle() {
     std::wstring title = L"Dimension Management UI";
     if (store_ != nullptr) {
-        title += L" - " + store_->root().wstring();
+        title += L" - " + store_->file().wstring();
     }
     SetWindowTextW(hwnd_, title.c_str());
 }

@@ -25,17 +25,21 @@ private:
     void createControls();
     void layoutControls();
     void applyFont(HWND control);
-    void chooseRootFolder();
+    void chooseProfileFile();
     void loadSettings();
     void saveSettings();
     void loadStore();
     void populateList();
+    void populateCombo(HWND combo, const std::vector<std::string>& values, const std::string& current);
+    void refreshTypeCombo();
     void updateDetail();
     bool commitDetail();
     void selectById(const std::string& id);
     void onSave();
     void onReload();
     void onNewDimension();
+    void onDeleteDimension();
+    void showEnvironment();
     void updateTitle();
     void setStatus(const std::wstring& text, bool error = false);
     bool confirmDiscard();
@@ -53,20 +57,24 @@ private:
     HWND listView_ = nullptr;
 
     HWND idLabel_ = nullptr;
-    HWND idValue_ = nullptr;
-    HWND fileLabel_ = nullptr;
-    HWND fileValue_ = nullptr;
+    HWND idEdit_ = nullptr;
+    HWND sourceLabel_ = nullptr;
+    HWND sourceCombo_ = nullptr;
     HWND enabledCheck_ = nullptr;
     HWND structuresCheck_ = nullptr;
     HWND seedLabel_ = nullptr;
     HWND seedEdit_ = nullptr;
+    HWND typeModeLabel_ = nullptr;
+    HWND typeModeCombo_ = nullptr;
     HWND typeLabel_ = nullptr;
-    HWND typeEdit_ = nullptr;
+    HWND typeCombo_ = nullptr;
     HWND generatorLabel_ = nullptr;
-    HWND generatorEdit_ = nullptr;
+    HWND generatorCombo_ = nullptr;
     HWND biomeLabel_ = nullptr;
-    HWND biomeEdit_ = nullptr;
+    HWND biomeCombo_ = nullptr;
     HWND newButton_ = nullptr;
+    HWND deleteButton_ = nullptr;
+    HWND environmentButton_ = nullptr;
     HWND statusText_ = nullptr;
 
     HFONT font_ = nullptr;
@@ -77,8 +85,6 @@ private:
     bool updatingUi_ = false;
     bool dirty_ = false;
     bool statusError_ = false;
-    bool currentHasGeneratorSettings_ = false;
-    bool currentHasBiomePreset_ = false;
 };
 
 } // namespace dmui

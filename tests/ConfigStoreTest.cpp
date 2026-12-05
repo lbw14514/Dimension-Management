@@ -26,12 +26,65 @@ void writeFile(const std::filesystem::path& file, const std::string& text) {
 
 const dmui::DimensionEntry* find(const dmui::ConfigStore& store, const std::string& id) {
     for (const auto& entry : store.dimensions()) {
-        if (entry.id == id) {
+        if (entry.id() == id) {
             return &entry;
         }
     }
     return nullptr;
 }
+
+int findIndex(const dmui::ConfigStore& store, const std::string& id) {
+    const auto& dimensions = store.dimensions();
+    for (size_t index = 0; index < dimensions.size(); ++index) {
+        if (dimensions[index].id() == id) {
+            return static_cast<int>(index);
+        }
+    }
+    return -1;
+}
+
+const char* kProfile = R"({
+  "schema_version": 2,
+  "generated_by": "dimensionmanagement",
+  "server": {
+    "minecraft_version": "26.1.2",
+    "neoforge_version": "26.1.2.130",
+    "mods": [ { "id": "minecraft", "name": "Minecraft", "version": "26.1.2" } ],
+    "dimension_types": [ "minecraft:overworld", "minecraft:the_nether" ],
+    "noise_settings": [ "minecraft:amplified", "minecraft:overworld" ],
+    "biome_presets": [ "minecraft:overworld" ],
+    "world_presets": [ "minecraft:normal" ],
+    "existing_dimensions": [
+      { "id": "minecraft:overworld", "dimension_type": "minecraft:overworld", "loaded": true }
+    ]
+  },
+  "defaults": { "content": { "default": "deny" } },
+  "dimensions": [
+    {
+      "id": "dimensionmanagement:sky",
+      "enabled": true,
+      "source": "managed",
+      "override": false,
+      "structures": false,
+      "dimension_type": { "mode": "existing", "id": "minecraft:overworld" },
+      "generator": {
+        "type": "minecraft:noise",
+        "settings": "minecraft:overworld",
+        "biome_source": { "type": "minecraft:multi_noise", "preset": "minecraft:overworld" }
+      },
+      "seed": "123",
+      "rules": {},
+      "content": { "default": "deny" },
+      "isolation": {},
+      "travel": {}
+    },
+    {
+      "id": "minecraft:overworld",
+      "source": "existing",
+      "structures": true
+    }
+  ]
+})";
 
 } // namespace
 
@@ -39,89 +92,94 @@ int main() {
     const std::filesystem::path root = std::filesystem::temp_directory_path()
             / ("dmui-test-" + std::to_string(GetCurrentProcessId()));
     std::filesystem::remove_all(root);
-
-    writeFile(
-            root / "dimensions" / "dimensionmanagement" / "sky_test.json",
-            R"({
-  "id": "dimensionmanagement:sky_test",
-  "enabled": true,
-  "source": "managed",
-  "dimension_type": { "mode": "existing", "id": "minecraft:overworld" },
-  "generator": {
-    "type": "minecraft:noise",
-    "settings": "minecraft:overworld",
-    "biome_source": { "type": "minecraft:multi_noise", "preset": "minecraft:overworld" }
-  },
-  "seed": null
-})"
-    );
-    writeFile(
-            root / "worldgen.json",
-            R"({
-  "schema_version": 1,
-  "dimensions": {
-    "dimensionmanagement:sky_test": { "structures": false },
-    "minecraft:overworld": { "structures": true }
-  }
-})"
-    );
+    const std::filesystem::path profile = root / "runtime-dimensions.json";
+    writeFile(profile, kProfile);
 
     {
-        dmui::ConfigStore store(root);
-        expect(store.load(), "load sample config");
-        expect(store.dimensions().size() == 2, "loads dimension file and worldgen entry");
+        dmui::ConfigStore store(profile);
+        expect(store.load(), "load profile");
 
-        const auto* sky = find(store, "dimensionmanagement:sky_test");
-        expect(sky != nullptr, "finds sky_test");
+        const auto& environment = store.environment();
+        expect(environment.minecraftVersion == "26.1.2", "reads minecraft version");
+        expect(environment.mods.size() == 1, "reads mod list");
+        expect(environment.dimensionTypes.size() == 2, "reads dimension types");
+        expect(environment.noiseSettings.size() == 2, "reads noise settings");
+        expect(environment.biomePresets.size() == 1, "reads biome presets");
+        expect(environment.existingDimensions.size() == 1, "reads existing dimensions");
+
+        expect(store.dimensions().size() == 2, "reads two dimensions");
+        const auto* sky = find(store, "dimensionmanagement:sky");
+        expect(sky != nullptr, "finds managed dimension");
         expect(sky != nullptr && !sky->structures, "reads structures=false");
-        expect(sky != nullptr && !sky->file.empty(), "dimension file path exists");
+        expect(sky != nullptr && sky->source() == "managed", "reads source");
+        expect(sky != nullptr && sky->typeMode() == "existing", "reads type mode");
+        expect(sky != nullptr && sky->typeValue() == "minecraft:overworld", "reads type id");
+        expect(sky != nullptr && sky->seed() == "123", "reads seed");
 
         const auto* overworld = find(store, "minecraft:overworld");
-        expect(overworld != nullptr, "finds worldgen-only overworld");
-        expect(overworld != nullptr && overworld->file.empty(), "worldgen-only entry has no file");
-        expect(overworld != nullptr && overworld->structures, "reads structures=true");
+        expect(overworld != nullptr && overworld->source() == "existing", "reads existing source");
+        expect(overworld != nullptr && overworld->structures, "reads existing structures");
 
-        expect(store.setStructures("dimensionmanagement:sky_test", true), "sets sky_test structures");
-        expect(store.setStructures("minecraft:overworld", false), "sets overworld structures");
-        expect(store.save(), "saves changes");
-    }
+        const int skyIndex = findIndex(store, "dimensionmanagement:sky");
+        expect(skyIndex >= 0, "finds sky index");
+        store.dimensions()[static_cast<size_t>(skyIndex)].structures = true;
 
-    {
-        dmui::ConfigStore store(root);
-        expect(store.load(), "reload after save");
-        const auto* sky = find(store, "dimensionmanagement:sky_test");
-        const auto* overworld = find(store, "minecraft:overworld");
-        expect(sky != nullptr && sky->structures, "keeps sky_test structures=true");
-        expect(overworld != nullptr && !overworld->structures, "keeps overworld structures=false");
-    }
-
-    {
-        dmui::ConfigStore store(root);
-        expect(store.load(), "reload before add");
         std::string error;
         expect(
                 store.addDimension("dimensionmanagement:new_test", error),
-                "adds new dimension template"
+                "adds new dimension"
         );
-        expect(
-                std::filesystem::is_regular_file(
-                        root / "dimensions" / "dimensionmanagement" / "new_test.json"
-                ),
-                "writes new dimension file"
-        );
-        expect(store.save(), "saves new dimension");
+        expect(store.dimensions().size() == 3, "keeps three dimensions");
+        const auto* added = find(store, "dimensionmanagement:new_test");
+        expect(added != nullptr && added->source() == "managed", "new dimension is managed");
+        expect(added != nullptr && added->generatorSettings() == "minecraft:amplified",
+               "new dimension uses environment noise setting");
+        expect(added != nullptr && added->biomePreset() == "minecraft:overworld",
+               "new dimension uses environment biome preset");
+
+        expect(!store.addDimension("Bad ID", error), "rejects invalid dimension id");
+        expect(!store.addDimension("dimensionmanagement:sky", error), "rejects duplicate dimension");
+
+        expect(store.save(), "saves profile");
     }
 
     {
-        dmui::ConfigStore store(root);
-        expect(store.load(), "reload after add");
-        expect(store.dimensions().size() == 3, "keeps three dimensions");
-        expect(find(store, "dimensionmanagement:new_test") != nullptr, "finds new dimension");
+        dmui::ConfigStore store(profile);
+        expect(store.load(), "reload profile");
+        expect(store.dimensions().size() == 3, "keeps saved dimensions");
+        const auto* sky = find(store, "dimensionmanagement:sky");
+        expect(sky != nullptr && sky->structures, "keeps structures=true");
+        expect(find(store, "dimensionmanagement:new_test") != nullptr, "keeps added dimension");
 
-        std::string error;
-        expect(!store.addDimension("Bad ID", error), "rejects invalid dimension id");
-        expect(!store.addDimension("dimensionmanagement:sky_test", error), "rejects duplicate dimension");
+        const int index = findIndex(store, "dimensionmanagement:new_test");
+        expect(index >= 0, "finds added index");
+        store.removeDimension(static_cast<size_t>(index));
+        expect(store.dimensions().size() == 2, "removes dimension");
+        expect(store.save(), "saves after remove");
     }
+
+    {
+        dmui::ConfigStore store(profile);
+        expect(store.load(), "reload after remove");
+        expect(store.dimensions().size() == 2, "keeps removed state");
+        expect(store.environment().mods.size() == 1, "keeps server environment");
+    }
+
+    {
+        const std::filesystem::path badVersion = root / "bad-version.json";
+        writeFile(badVersion, R"({ "schema_version": 1, "dimensions": [] })");
+        dmui::ConfigStore store(badVersion);
+        expect(!store.load(), "rejects schema version 1");
+    }
+
+    {
+        const std::filesystem::path missing = root / "missing.json";
+        dmui::ConfigStore store(missing);
+        expect(!store.load(), "rejects missing file");
+    }
+
+    expect(dmui::ConfigStore::isValidId("dimensionmanagement:sky"), "accepts valid id");
+    expect(!dmui::ConfigStore::isValidId("Bad ID"), "rejects invalid id");
 
     std::filesystem::remove_all(root);
     if (failures == 0) {
