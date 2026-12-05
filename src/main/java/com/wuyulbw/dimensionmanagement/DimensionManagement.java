@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import com.wuyulbw.dimensionmanagement.audit.ContentAuditService;
 import com.wuyulbw.dimensionmanagement.command.DmCommand;
 import com.wuyulbw.dimensionmanagement.compat.FtbQuestsCompat;
+import com.wuyulbw.dimensionmanagement.compat.WaystonesCompat;
 import com.wuyulbw.dimensionmanagement.config.ConfigService;
 import com.wuyulbw.dimensionmanagement.content.ContentInterceptor;
 import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
@@ -65,6 +66,9 @@ public final class DimensionManagement {
         }
         if (ModList.get().isLoaded("ftbquests")) {
             FtbQuestsCompat.register(contentPolicyService, inventorySanitizer);
+        }
+        if (ModList.get().isLoaded("waystones")) {
+            WaystonesCompat.register(configService);
         }
 
         NeoForge.EVENT_BUS.addListener(this::onServerStarting);

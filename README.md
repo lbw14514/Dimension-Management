@@ -12,7 +12,7 @@
 
 **作者** 雾雨卢本伟  
 **目标版本** Minecraft 26.1.2 / NeoForge 26.1.2.x / Java 25  
-**当前状态** 开发服务器实测通过：自定义维度、`/dm` 命令、逐维度游戏规则和难度、安全模式；玩家切维度状态切换未用真实客户端验证
+**当前状态** 开发服务器实测通过：自定义维度、`/dm` 命令、逐维度规则和难度、Waystones 兼容加载、安全模式；玩家交互未用真实客户端验证
 
 | 项目 | 状态 |
 |---|---|
@@ -36,7 +36,8 @@
 - `execute in dimensionmanagement:sky_test run gamerule keep_inventory` 返回 true，主世界返回 false
 - `execute in dimensionmanagement:sky_test run gamerule spawn_monsters` 返回 false
 - `execute in dimensionmanagement:sky_test run difficulty` 返回 Hard
-- 未做玩家切维度状态、FTB、Curios、Waystones 运行验证
+- Waystones 26.1.2.19、Balm、Shogi 加载成功，兼容层注册无异常
+- 未做玩家切维度状态、Waystones 菜单和传送、FTB、Curios 运行验证
 
 ---
 
@@ -77,7 +78,7 @@
 | 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和领取 | M1 已实现，待验证 |
 | 内容审计 | 每 20 tick 扫描玩家周围 8 个已加载区块，容器和物品处理器都查 | M1 已实现，待验证 |
 | 主动清理 | 区块加载时清理违规方块和实体，作为兜底 | 规划 |
-| 传送 | 命令传送、传送门策略、Waystones 集成 | 规划 |
+| 传送 | Waystones 选择器过滤和服务端拦截已兼容；命令和传送门规划 | M1 部分实现 |
 | 数据隔离 | 26.1 原生逐维度区块、实体、POI、SavedData | 原生支持 |
 | 玩家状态隔离 | 背包、末影箱、Curios、经验、生命、饥饿、药水效果均已逐维度隔离 | M1 已实现 |
 
@@ -394,17 +395,17 @@ config/dimension-management/dimensions/dimensionmanagement/sky_realm.json
 
 ## Waystones
 
-计划兼容 Waystones 26.1.2.9 或更高版本。
+兼容 Waystones 26.1.2.19 或更高版本，不接管它的传送实现。
 
-集成方式：
+兼容方式：
 
-- 过滤 Waystones 目标列表
-- 服务端硬校验，不能只靠界面
-- 传送成功后切换玩家状态
-- 传送失败时回滚
+- `BuildWaystoneSelectionMenuEvent` 过滤目标列表
+- `WaystoneTeleportEvent.Before` 做服务端硬校验，不能只靠界面
+- 传送后的背包、经验、生命和药水状态由现有维度事件切换
 - 支持 `allow_incoming`、`allow_outgoing` 和逐维度 `waystones` 开关
+- `travel` 未配置的维度默认允许
 
-Waystones 不在时，模组自己提供命令传送和基础传送门策略。
+Waystones 不在时，模组不加载兼容类；命令传送和传送门策略仍在规划。
 
 ## 数据隔离
 
@@ -492,7 +493,7 @@ Waystones 不在时，模组自己提供命令传送和基础传送门策略。
 | 主动清理 | 区块加载队列，先记录方块数据、能量和流体，提取库存，再删方块和实体 |
 | 存档隔离 | 26.1 原生逐维度目录，`level.getDataStorage()` |
 | 玩家状态 | 背包、末影箱、Curios、经验、生命、饥饿和药水效果逐维度 |
-| 传送 | 命令、传送门；Waystones API 规划 |
+| 传送 | Waystones 事件兼容；命令和传送门规划 |
 | 配置 | Gson + 手写校验 |
 | 测试 | JUnit 单元测试 + GitHub Actions CI；GameTest 规划 |
 
@@ -548,6 +549,7 @@ Waystones 不在时，模组自己提供命令传送和基础传送门策略。
 - `PlayerVitalsStore` 和 `PlayerVitalsService` 做逐维度经验、生命、饥饿和药水效果
 - `CuriosCompat` 和 `CuriosStateStore` 做逐维度 Curios 饰品栏
 - `FtbQuestsCompat` 不取消 `ClaimRewardEvent.GrantItem`，发放后下一 tick 清洗并转暂存区
+- `WaystonesCompat` 用选择菜单事件过滤目标，用 `WaystoneTeleportEvent.Before` 做服务端拦截
 - 暂存区命令：`list`、`listall`、`return`、`claim`、`destroy`
 
 尚未覆盖：
@@ -573,8 +575,7 @@ Waystones 不在时，模组自己提供命令传送和基础传送门策略。
 
 仍未完成：
 
-- 内容拦截、审计、玩家切维度状态、末影箱、Curios 和 FTB 的游戏内验证。
-- Waystones 集成。
+- 内容拦截、审计、玩家切维度状态、末影箱、Curios、FTB 和 Waystones 传送的游戏内验证。
 - 世界创建 GUI。
 
 ## 26.1.2 关键变化
@@ -690,7 +691,7 @@ Get-Content -LiteralPath runclient.log -Tail 80
 |---|---|---|
 | NeoForge 26.1.2.x | 模组加载器 | 固定小版本，不跨版本混用 |
 | Infiniverse 26.1.0.1 | 运行时维度 | MIT，要求 NeoForge 26.1.0.17-beta 以上 |
-| Waystones 26.1.2.9+ | 传送兼容 | 可选，`compileOnly`，不打包 |
+| Waystones 26.1.2.19 | 传送兼容 | 可选，`compileOnly`，不打包 |
 | Curios 15.0.0+26.1.2 | 饰品栏兼容 | 可选，`compileOnly`，未安装时不加载兼容类 |
 | FTB Quests 26.1.2.9 | 任务奖励兼容 | 可选，`compileOnly`，未安装时不加载兼容类 |
 | Gson | JSON 配置 | Minecraft 自带 |

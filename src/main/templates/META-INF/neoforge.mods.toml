@@ -25,3 +25,10 @@ config="dimensionmanagement.mixins.json"
     versionRange="${minecraft_version_range}"
     ordering="NONE"
     side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="waystones"
+    type="optional"
+    versionRange="[26.1.2.9,)"
+    ordering="NONE"
+    side="BOTH"

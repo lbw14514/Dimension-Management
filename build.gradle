@@ -36,6 +36,10 @@ repositories {
         name = 'FTB'
         url = uri('https://maven.ftb.dev/releases/')
     }
+    maven {
+        name = 'Twelve Iterations'
+        url = uri('https://maven.twelveiterations.com/repository/maven-public/')
+    }
 }
 
 base {
@@ -128,6 +132,10 @@ dependencies {
     compileOnly 'top.theillusivec4.curios:curios-neoforge:15.0.0+26.1.2:api'
     compileOnly 'dev.ftb.mods:ftb-quests-neoforge:26.1.2.9'
     compileOnly 'dev.ftb.mods:ftb-library-neoforge:26.1.2.9'
+    compileOnly 'net.blay09.mods:waystones-common:26.1.2.19'
+    compileOnly 'net.blay09.mods:balm-common:26.1.2.12'
+    compileOnly 'net.blay09.mods:shogi-common:26.1.2.8'
+    compileOnly 'net.blay09.mods:shogi-api:26.1.2.8'
 
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
