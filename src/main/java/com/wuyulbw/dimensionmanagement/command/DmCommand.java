@@ -21,6 +21,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permission;
 import net.minecraft.server.permissions.PermissionLevel;
@@ -43,6 +44,7 @@ public final class DmCommand {
                 .then(Commands.literal("build").executes(context -> build(context, datapackService)))
                 .then(Commands.literal("dump").executes(context -> dump(context, configService)))
                 .then(Commands.literal("export").executes(context -> export(context, configService)))
+                .then(Commands.literal("weather").executes(context -> weather(context, configService)))
                 .then(Commands.literal("quarantine")
                         .then(Commands.literal("list")
                                 .executes(context -> listQuarantine(context, false)))
@@ -125,6 +127,21 @@ public final class DmCommand {
                 .forEach(config -> appendDimension(message, config));
 
         context.getSource().sendSuccess(() -> Component.literal(message.toString()), false);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int weather(CommandContext<CommandSourceStack> context, ConfigService configService) {
+        MinecraftServer server = context.getSource().getServer();
+        for (ServerLevel level : server.getAllLevels()) {
+            context.getSource().sendSuccess(
+                    () -> Component.literal(
+                            level.dimension().identifier()
+                                    + " raining=" + level.isRaining()
+                                    + " thundering=" + level.isThundering()
+                    ),
+                    false
+            );
+        }
         return Command.SINGLE_SUCCESS;
     }
 

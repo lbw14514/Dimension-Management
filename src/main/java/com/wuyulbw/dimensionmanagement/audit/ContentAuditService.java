@@ -1,29 +1,29 @@
 package com.wuyulbw.dimensionmanagement.audit;
 
 import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
+import com.wuyulbw.dimensionmanagement.content.NestedItemSanitizer;
 import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.item.ItemResource;
-import net.neoforged.neoforge.transfer.item.ItemUtil;
-import net.neoforged.neoforge.transfer.transaction.Transaction;
+import net.neoforged.neoforge.transfer.item.ItemResource;
 
 public final class ContentAuditService {
     private static final int AUDIT_INTERVAL_TICKS = 20;
@@ -117,80 +117,42 @@ public final class ContentAuditService {
 
     private void auditChunk(ServerLevel level, LevelChunk chunk) {
         QuarantineStore store = QuarantineStore.get(level.getServer());
-        Identifier sourceDimension = level.dimension().identifier();
 
-        // 坑：只扫方块实体，宠物/坐骑/运输实体背包不扫。
         for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
-            // 先走原版 Container，再把同一方块实体的能力接口也扫一遍
             if (blockEntity instanceof Container container) {
-                auditContainer(level, container, store, sourceDimension);
-            }
-            auditItemHandler(level, blockEntity, store, sourceDimension);
-        }
-    }
-
-    private void auditContainer(
-            ServerLevel level,
-            Container container,
-            QuarantineStore store,
-            Identifier sourceDimension
-    ) {
-        for (int slot = 0; slot < container.getContainerSize(); slot++) {
-            ItemStack stack = container.getItem(slot);
-            if (!denied(level, stack)) {
-                continue;
-            }
-            container.setItem(slot, ItemStack.EMPTY);
-            container.setChanged();
-            store.quarantineSystem(sourceDimension, stack.copy(), "audit");
-        }
-    }
-
-    private void auditItemHandler(
-            ServerLevel level,
-            BlockEntity blockEntity,
-            QuarantineStore store,
-            Identifier sourceDimension
-    ) {
-        ResourceHandler<ItemResource> handler = level.getCapability(
-                Capabilities.Item.BLOCK,
-                blockEntity.getBlockPos(),
-                blockEntity.getBlockState(),
-                blockEntity,
-                null
-        );
-        if (handler == null) {
-            return;
-        }
-
-        for (int slot = 0; slot < handler.size(); slot++) {
-            ItemStack stack = ItemUtil.getStack(handler, slot);
-            if (!denied(level, stack)) {
-                continue;
-            }
-
-            ItemResource resource = ItemResource.of(stack);
-            try (Transaction transaction = Transaction.openRoot()) {
-                int extracted = handler.extract(slot, resource, stack.getCount(), transaction);
-                if (extracted <= 0) {
-                    continue;
-                }
-                transaction.commit();
-                store.quarantineSystem(
-                        sourceDimension,
-                        resource.toStack(extracted),
-                        "audit"
+                NestedItemSanitizer.sanitizeContainer(
+                        level, null, container, policy, store, "audit", false
                 );
             }
+            ResourceHandler<ItemResource> handler = level.getCapability(
+                    Capabilities.Item.BLOCK,
+                    blockEntity.getBlockPos(),
+                    blockEntity.getBlockState(),
+                    blockEntity,
+                    null
+            );
+            if (handler != null) {
+                NestedItemSanitizer.sanitizeHandler(level, handler, policy, store, "audit");
+            }
         }
+        auditEntities(level, chunk, store);
     }
 
-    private boolean denied(ServerLevel level, ItemStack stack) {
-        if (stack.isEmpty()) {
-            return false;
+    private void auditEntities(ServerLevel level, LevelChunk chunk, QuarantineStore store) {
+        AABB box = new AABB(
+                chunk.getPos().getMinBlockX(),
+                level.getMinY(),
+                chunk.getPos().getMinBlockZ(),
+                chunk.getPos().getMaxBlockX() + 1,
+                level.getMaxY() + 1,
+                chunk.getPos().getMaxBlockZ() + 1
+        );
+        for (Entity entity : level.getEntitiesOfClass(Entity.class, box)) {
+            if (entity instanceof ServerPlayer) {
+                continue;
+            }
+            NestedItemSanitizer.sanitizeEntity(level, entity, policy, store, "audit");
         }
-        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        return id != null && !policy.isAllowed(level, id, ContentPolicyService.CATEGORY_ITEMS);
     }
 
     // 维度 ID 必须一起参与判重，否则不同维度同坐标区块会互相跳过

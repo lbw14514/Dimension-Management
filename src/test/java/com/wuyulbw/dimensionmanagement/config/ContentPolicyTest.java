@@ -3,6 +3,7 @@ package com.wuyulbw.dimensionmanagement.config;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -115,5 +116,25 @@ class ContentPolicyTest {
                 Map.of()
         );
         assertEquals(ContentPolicy.Rule.DENY, policy.decide(SPECIAL_ITEM, "items"));
+    }
+
+    @Test
+    void resolutionDistinguishesExplicitAndFallback() {
+        ContentPolicy policy = policy();
+
+        ContentPolicy.Resolution explicit = policy.resolve(PRESS, "blocks");
+        assertTrue(explicit.explicit());
+        assertEquals(ContentPolicy.Rule.DENY, explicit.rule());
+
+        ContentPolicy.Resolution modLevel = policy.resolve(
+                Identifier.fromNamespaceAndPath("somemod", "other_item"),
+                "items"
+        );
+        assertTrue(modLevel.explicit());
+        assertEquals(ContentPolicy.Rule.DENY, modLevel.rule());
+
+        ContentPolicy.Resolution unknown = policy.resolve(UNKNOWN, "blocks");
+        assertFalse(unknown.explicit());
+        assertEquals(ContentPolicy.Rule.DENY, unknown.rule());
     }
 }

@@ -1,17 +1,25 @@
 package com.wuyulbw.dimensionmanagement.content;
 
+import com.mojang.logging.LogUtils;
 import com.wuyulbw.dimensionmanagement.config.ConfigService;
 import com.wuyulbw.dimensionmanagement.config.ContentPolicy;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
+import org.slf4j.Logger;
 
 public final class ContentPolicyService {
     public static final String CATEGORY_BLOCKS = "blocks";
     public static final String CATEGORY_ITEMS = "items";
     public static final String CATEGORY_ENTITIES = "entities";
 
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int MAX_UNKNOWN_LOGS = 4096;
+
     private final ConfigService configService;
+    private final Set<String> loggedUnknown = ConcurrentHashMap.newKeySet();
 
     public ContentPolicyService(ConfigService configService) {
         this.configService = configService;
@@ -30,13 +38,47 @@ public final class ContentPolicyService {
             return false;
         }
         DimensionConfig config = configService.result().dimensions().get(dimensionId);
-        return isAllowed(config, id, category);
+        if (config == null || !config.enabled() || config.content() == null) {
+            return true;
+        }
+        ContentPolicy.Resolution resolution = config.content().resolve(id, category);
+        if (!resolution.explicit() && config.content().logUnknown()) {
+            logUnknown(dimensionId, id, category, resolution.rule());
+        }
+        return resolution.rule() == ContentPolicy.Rule.ALLOW;
     }
 
     static boolean isAllowed(DimensionConfig config, Identifier id, String category) {
         if (config == null || !config.enabled() || config.content() == null) {
             return true;
         }
-        return config.content().decide(id, category) == ContentPolicy.Rule.ALLOW;
+        return config.content().resolve(id, category).rule() == ContentPolicy.Rule.ALLOW;
+    }
+
+    public boolean explicitlyDenied(Level level, Identifier id, String category) {
+        if (configService.isSafeMode()) {
+            return false;
+        }
+        DimensionConfig config = configService.result().dimensions().get(
+                level.dimension().identifier()
+        );
+        if (config == null || !config.enabled() || config.content() == null) {
+            return false;
+        }
+        ContentPolicy.Resolution resolution = config.content().resolve(id, category);
+        return resolution.explicit() && resolution.rule() == ContentPolicy.Rule.DENY;
+    }
+
+    private void logUnknown(Identifier dimension, Identifier id, String category, ContentPolicy.Rule rule) {
+        if (loggedUnknown.size() >= MAX_UNKNOWN_LOGS) {
+            if (loggedUnknown.add("__limit__")) {
+                LOGGER.warn("未知内容日志达到上限 {}，后续不再逐条记录", MAX_UNKNOWN_LOGS);
+            }
+            return;
+        }
+        String key = dimension + "|" + category + "|" + id;
+        if (loggedUnknown.add(key)) {
+            LOGGER.warn("维度 {} 的未知内容 {}（{}），按 {} 处理", dimension, id, category, rule);
+        }
     }
 }

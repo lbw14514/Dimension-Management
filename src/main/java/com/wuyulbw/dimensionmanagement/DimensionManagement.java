@@ -1,6 +1,7 @@
 package com.wuyulbw.dimensionmanagement;
 
 import com.mojang.logging.LogUtils;
+import com.wuyulbw.dimensionmanagement.audit.ActiveCleanupService;
 import com.wuyulbw.dimensionmanagement.audit.ContentAuditService;
 import com.wuyulbw.dimensionmanagement.command.DmCommand;
 import com.wuyulbw.dimensionmanagement.compat.FtbQuestsCompat;
@@ -17,7 +18,10 @@ import com.wuyulbw.dimensionmanagement.player.InventoryIsolationService;
 import com.wuyulbw.dimensionmanagement.player.InventoryStateStore;
 import com.wuyulbw.dimensionmanagement.player.PlayerVitalsService;
 import com.wuyulbw.dimensionmanagement.player.PlayerVitalsStore;
+import com.wuyulbw.dimensionmanagement.rules.DimensionModeService;
 import com.wuyulbw.dimensionmanagement.rules.DimensionRulesService;
+import com.wuyulbw.dimensionmanagement.rules.SpawnPolicyService;
+import com.wuyulbw.dimensionmanagement.rules.TimeWeatherService;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
@@ -38,9 +42,13 @@ public final class DimensionManagement {
     private final ContentInterceptor contentInterceptor;
     private final InventorySanitizer inventorySanitizer;
     private final ContentAuditService contentAuditService;
+    private final ActiveCleanupService activeCleanupService;
     private final EnderChestService enderChestService;
     private final InventoryIsolationService inventoryIsolationService;
     private final PlayerVitalsService playerVitalsService;
+    private final DimensionModeService dimensionModeService;
+    private final SpawnPolicyService spawnPolicyService;
+    private final TimeWeatherService timeWeatherService;
 
     public DimensionManagement(IEventBus modEventBus, ModContainer modContainer) {
         InventoryStateStore.register(modEventBus);
@@ -54,12 +62,20 @@ public final class DimensionManagement {
         this.inventorySanitizer.register();
         this.contentAuditService = new ContentAuditService(contentPolicyService);
         this.contentAuditService.register();
-        this.enderChestService = new EnderChestService();
+        this.activeCleanupService = new ActiveCleanupService(configService, contentPolicyService);
+        this.activeCleanupService.register();
+        this.enderChestService = new EnderChestService(contentPolicyService);
         this.enderChestService.register();
         this.inventoryIsolationService = new InventoryIsolationService();
         this.inventoryIsolationService.register();
         this.playerVitalsService = new PlayerVitalsService();
         this.playerVitalsService.register();
+        this.dimensionModeService = new DimensionModeService(configService);
+        this.dimensionModeService.register();
+        this.spawnPolicyService = new SpawnPolicyService(configService);
+        this.spawnPolicyService.register();
+        this.timeWeatherService = new TimeWeatherService(configService);
+        this.timeWeatherService.register();
 
         if (ModList.get().isLoaded("curios")) {
             CuriosCompat.register(contentPolicyService);
@@ -80,7 +96,7 @@ public final class DimensionManagement {
         LOGGER.info("运行时维度配置 {} 已加载 {} 个维度", configService.configDir(), configService.result().dimensions().size());
 
         if (!configService.isSafeMode()) {
-            var invalidIds = configService.validateKnownContentIds(event.getServer().registryAccess());
+            var invalidIds = configService.validateKnownContentIds(event.getServer());
             if (!invalidIds.isEmpty()) {
                 invalidIds.forEach(LOGGER::error);
                 configService.enterSafeMode("注册表 ID 校验失败");

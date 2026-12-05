@@ -4,12 +4,13 @@ import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MerchantResultSlot;
 import net.minecraft.world.inventory.ResultSlot;
@@ -108,20 +109,26 @@ public final class InventorySanitizer {
             if (stack.isEmpty()) {
                 continue;
             }
-            Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-            if (id == null || policy.isAllowed(player.level(), id, ContentPolicyService.CATEGORY_ITEMS)) {
-                continue;
-            }
             boolean playerOwned = slot.container == player.getInventory();
-            Identifier sourceDimension = player.level().dimension().identifier();
-            slot.set(ItemStack.EMPTY);
-            slot.setChanged();
-            if (playerOwned) {
-                store.quarantine(player, sourceDimension, stack.copy(), reason);
-            } else {
-                store.quarantineSystem(sourceDimension, stack.copy(), reason);
+            NestedItemSanitizer.Result result = NestedItemSanitizer.sanitizeStack(
+                    player.level(),
+                    player,
+                    stack,
+                    policy,
+                    store,
+                    reason,
+                    playerOwned,
+                    6
+            );
+            if (result.stack().isEmpty()) {
+                slot.set(ItemStack.EMPTY);
+                slot.setChanged();
+                moved += result.removed();
+            } else if (!ItemStack.matches(result.stack(), stack)) {
+                slot.set(result.stack());
+                slot.setChanged();
+                moved += result.removed();
             }
-            moved++;
         }
 
         if (moved > 0) {
@@ -131,7 +138,9 @@ public final class InventorySanitizer {
     }
 
     public int sanitize(ServerPlayer player) {
-        return sanitizeContainer(player, player.getInventory(), "inventory");
+        int moved = sanitizeContainer(player, player.getInventory(), "inventory");
+        moved += sanitizeNearbyInventories(player);
+        return moved;
     }
 
     public int sanitizeContainer(ServerPlayer player, Container container, String reason) {
@@ -143,33 +152,59 @@ public final class InventorySanitizer {
             return 0;
         }
 
-        QuarantineStore store = QuarantineStore.get(server);
-        int moved = 0;
-
-        // 坑：只扫顶层槽位，潜影盒/背包里的嵌套容器不递归。
-        for (int slot = 0; slot < container.getContainerSize(); slot++) {
-            ItemStack stack = container.getItem(slot);
-            if (stack.isEmpty()) {
-                continue;
-            }
-            Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-            if (id == null || policy.isAllowed(player.level(), id, ContentPolicyService.CATEGORY_ITEMS)) {
-                continue;
-            }
-            container.setItem(slot, ItemStack.EMPTY);
-            store.quarantine(
-                    player,
-                    player.level().dimension().identifier(),
-                    stack.copy(),
-                    reason
-            );
-            moved++;
-        }
-
+        int moved = NestedItemSanitizer.sanitizeContainer(
+                player.level(),
+                player,
+                container,
+                policy,
+                QuarantineStore.get(server),
+                reason,
+                true
+        );
         if (moved > 0) {
             notify(player, "dimensionmanagement.message.content_quarantined", moved);
         }
         return moved;
+    }
+
+    private int sanitizeNearbyInventories(ServerPlayer player) {
+        if (policy.isSafeMode()) {
+            return 0;
+        }
+        MinecraftServer server = player.level().getServer();
+        if (server == null) {
+            return 0;
+        }
+        QuarantineStore store = QuarantineStore.get(server);
+        int moved = 0;
+        for (Entity entity : player.level().getEntities(
+                player,
+                player.getBoundingBox().inflate(16.0),
+                candidate -> candidate != player && ownedOrVehicle(candidate, player)
+        )) {
+            moved += NestedItemSanitizer.sanitizeEntity(
+                    player.level(),
+                    entity,
+                    policy,
+                    store,
+                    "entity_inventory"
+            );
+        }
+        if (moved > 0) {
+            notify(player, "dimensionmanagement.message.content_quarantined", moved);
+        }
+        return moved;
+    }
+
+    private static boolean ownedOrVehicle(Entity entity, ServerPlayer player) {
+        if (entity == player.getVehicle()) {
+            return true;
+        }
+        if (entity instanceof OwnableEntity ownable) {
+            LivingEntity owner = ownable.getRootOwner();
+            return owner != null && player.getUUID().equals(owner.getUUID());
+        }
+        return false;
     }
 
     private void releaseAllowed(ServerPlayer player) {

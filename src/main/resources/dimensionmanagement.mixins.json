@@ -6,7 +6,8 @@
   "mixins": [
     "ChunkGeneratorMixin",
     "LevelAccessorMixin",
-    "ServerLevelMixin"
+    "ServerLevelMixin",
+    "ServerLevelWeatherMixin"
   ],
   "injectors": {
     "defaultRequire": 1

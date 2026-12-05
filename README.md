@@ -12,7 +12,7 @@
 
 **作者** 雾雨卢本伟  
 **目标版本** Minecraft 26.1.2 / NeoForge 26.1.2.x / Java 25  
-**当前状态** 开发服务器实测通过：自定义维度、`/dm` 命令、逐维度规则和难度、单文件运行时配置、逐维度结构开关、Waystones 兼容加载、安全模式；外部 C++ 界面和玩家交互未用真实客户端验证
+**当前状态** 开发服务器实测通过：自定义维度、`/dm` 命令、逐维度规则和难度、逐维度游戏模式/刷怪/时间/天气、单文件运行时配置、逐维度结构开关、主动清理、未知内容日志、Waystones 兼容加载、安全模式；外部 C++ 规则编辑和玩家交互未用真实客户端验证
 
 | 项目 | 状态 |
 |---|---|
@@ -41,6 +41,13 @@
 - 手动修改单文件后重启，加载 5 个维度，生成 2 个 managed 维度数据包
 - `/dm export` 能刷新服务端环境并保留 dimensions
 - `ChunkGeneratorMixin` 应用成功，没有注入错误
+- `rules.time=6000` 时 `time query time` 返回 6000
+- 全局下雨后 `/dm weather` 显示主世界 raining=true，`sky_test` raining=false
+- `spawn_patrols=false`、`spawn_phantoms=false`、`spawn_wandering_traders=true`、`spawn_monsters=false`、`keep_inventory=true` 生效
+- 主动清理删除显式拒绝的钻石块，保留未显式拒绝的石头，箱子里的物品进入系统暂存区
+- 未知物品写入 WARN 日志并去重
+- `ServerLevelWeatherMixin` 应用成功
+- 未做玩家游戏模式、动物生成、模组嵌套容器、宠物/坐骑背包和末影箱的实机验证
 - 未做玩家切维度状态、Waystones 菜单和传送、FTB、Curios 运行验证
 - 未做外部 C++ 界面的真实鼠标操作验证
 
@@ -72,22 +79,23 @@
 | 维度清单 | 列出原版维度、数据包维度和模组维度 | M0 已实现 |
 | 外部 JSON 配置 | 单个 `runtime-dimensions.json`，支持外部编辑器 | 已实现 |
 | 数据包生成 | 配置编译成世界数据包，重启后加载新维度 | M0 已实现 |
-| 逐维度生成器 | noise、flat、debug，指定生物群系源和噪声设置 | 规划 |
-| 逐维度维度类型 | 天空、光照、高度、传送坐标比例、环境属性 | 规划 |
-| 逐维度种子 | 通过 `LevelStem.seedOverride` 或 `neoforge:seed_override` | 规划 |
-| 逐维度刷怪规则 | 怪物、动物、巡逻、幻翼、流浪商人 | 规划 |
-| 逐维度游戏模式 | 进入时继承、给默认值或强制设置 | 规划 |
-| 逐维度游戏规则 | 配置驱动，Mixin 接管 `ServerLevel#getGameRules` | M1 已实现，无 GUI |
-| 逐维度难度 | 单独分支，先做逻辑难度，再做原版难度重定向 | 规划 |
+| 逐维度生成器 | noise、flat、debug，指定生物群系源和噪声设置 | 已实现 |
+| 逐维度维度类型 | 天空、光照、高度、传送坐标比例、环境属性 | 已实现 |
+| 逐维度种子 | 通过 `LevelStem.seedOverride` 或 `neoforge:seed_override` | 已实现 |
+| 逐维度刷怪规则 | 怪物、动物、巡逻、幻翼、流浪商人 | 已实现 |
+| 逐维度游戏模式 | 进入时继承、给默认值或强制设置 | 已实现 |
+| 逐维度游戏规则 | 配置驱动，Mixin 接管 `ServerLevel#getGameRules` | 已实现，外部 UI 待做 |
+| 逐维度难度 | 配置驱动，未配置回退全局 | 已实现，外部 UI 待做 |
+| 逐维度时间天气 | 固定时钟、clear/rain/thunder；天气按维度独立 | 已实现，时间跟随维度默认时钟 |
 | 逐维度结构生成开关 | `runtime-dimensions.json` 每项 `structures`，Mixin 拦截结构起点生成 | 已实现 |
 | 世界创建逐维度界面 | 外部 C++ 界面读写单文件，可新建维度 | 已实现，真实操作未验证 |
-| 内容策略 | 模组级默认加单条目覆盖，单条目优先，未知内容默认拒绝并记录 | M1 部分实现 |
+| 内容策略 | 模组级默认加单条目覆盖，单条目优先，未知内容默认拒绝并记录 | 已实现，去重日志 |
 | 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和领取 | M1 已实现，待验证 |
-| 内容审计 | 每 20 tick 扫描玩家周围 8 个已加载区块，容器和物品处理器都查 | M1 已实现，待验证 |
-| 主动清理 | 区块加载时清理违规方块和实体，作为兜底 | 规划 |
+| 内容审计 | 每 20 tick 扫描玩家周围 8 个已加载区块，容器、实体背包和物品处理器都查 | 已实现，嵌套容器递归 |
+| 主动清理 | 区块加载时清理显式拒绝的方块和实体，带每 tick 预算 | 已实现，方块实体 NBT 记录 |
 | 传送 | Waystones 选择器过滤和服务端拦截已兼容；命令和传送门规划 | M1 部分实现 |
 | 数据隔离 | 26.1 原生逐维度区块、实体、POI、SavedData | 原生支持 |
-| 玩家状态隔离 | 背包、末影箱、Curios、经验、生命、饥饿、药水效果均已逐维度隔离 | M1 已实现 |
+| 玩家状态隔离 | 背包、末影箱、Curios、经验、生命、饥饿、药水效果逐维度隔离；末影箱恢复时过滤目标维度内容 | 已实现 |
 
 ## 不能做什么
 
@@ -248,6 +256,20 @@ config/dimension-management/runtime-dimensions.json
 - `generator` 直接使用原版 `ChunkGenerator` JSON。
 - `content` 空对象按 `deny` 处理；`existing` 维度不写 `content` 时默认允许，避免锁死原版维度。
 
+### 规则、时间、天气和清理
+
+`rules` 支持这些字段：
+
+- `difficulty`：`peaceful`、`easy`、`normal`、`hard`；不写回退全局。
+- `gamerules`：游戏规则对象，键用 `server.gamerules` 里的 ID；未写规则回退全局。
+- `game_mode`：`survival`、`creative`、`adventure`、`spectator`；登录和切维度时应用。
+- `spawn`：`monsters`、`animals`、`patrols`、`phantoms`、`wandering_trader` 布尔值；`monsters` 同时写 `spawn_monsters` 规则，`patrols`/`phantoms`/`wandering_trader` 写对应 26.1 规则，`animals` 用生成事件拦截。
+- `time`：0-24000 的整数。按维度类型的默认时钟设置，共享同一个时钟的维度会共享时间。
+- `weather`：`clear`、`rain`、`thunder`；通过 `ServerLevelWeatherMixin` 给该维度独立的 `WeatherData`。
+- `cleanup`：`remove`、`keep`、`off`。默认 `remove`，只清内容策略里显式拒绝的方块和实体；`keep` 保留方块但入口仍然拦截交互；`off` 不主动清理。
+
+`server.gamerules` 由 mod 启动时导出，列出当前版本可用的规则 ID 和 `bool`/`int` 类型，外部 UI 用它做下拉。
+
 ### 逐维度结构生成
 
 每个维度自己的 `structures` 决定是否生成新结构。只挡新结构起点，不删除已经生成的结构。关闭后 `/locate structure` 找不到新结构是正常现象。
@@ -269,6 +291,7 @@ config/dimension-management/runtime-dimensions.json
 | `/dm reload` | 重载策略和规则，不重载世界生成 |
 | `/dm dump` | 输出解析后的配置和生成的数据包 |
 | `/dm export` | 刷新单文件里的服务端环境，保留 dimensions |
+| `/dm weather` | 输出每个已加载维度的 rain/thunder 状态 |
 | `/dm audit` | 输出兼容性和内容审计报告 |
 | `/dm tp <dimension>` | 传送到指定维度 |
 | `/dm quarantine list` | 查看自己的暂存条目 |
@@ -278,7 +301,7 @@ config/dimension-management/runtime-dimensions.json
 | `/dm quarantine destroy <id>` | 销毁暂存条目 |
 | `/dm safe-mode` | 关闭策略和 mixin，只保留维度注册 |
 
-当前已实现 `/dm list`、`/dm validate`、`/dm build`、`/dm dump`、`/dm export` 和 `/dm quarantine list|listall|return|claim|destroy`。`/dm reload`、`/dm tp`、`/dm audit`、`/dm safe-mode` 还是规划。
+当前已实现 `/dm list`、`/dm validate`、`/dm build`、`/dm dump`、`/dm export`、`/dm weather` 和 `/dm quarantine list|listall|return|claim|destroy`。`/dm reload`、`/dm tp`、`/dm audit`、`/dm safe-mode` 还是规划。
 
 改世界生成、维度类型、种子后，通常需要重启或新建世界。不要指望 `/dm reload` 原地换地形。
 
@@ -361,8 +384,8 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | M0 技术验证 | 项目骨架、配置读取、维度清单、`/dm` 命令、数据包生成、构建和测试 | 进行中，传送和服务器加载验证未做 |
-| M1 Alpha | 逐维度生成器、种子、刷怪、游戏模式、内容策略、隔离仓库、审计、清理、世界生成过滤 | 进行中，审计、末影箱、Curios、FTB 和命令已做 |
-| M2 Beta | 玩家状态首版、逐维度难度和游戏规则分支、模组维度覆盖、外部配置界面 | 单文件配置和外部 C++ 界面已做 |
+| M1 Alpha | 逐维度生成器、种子、刷怪、游戏模式、内容策略、隔离仓库、审计、清理、世界生成过滤 | 规则、时间、天气、清理、嵌套容器已做 |
+| M2 Beta | 玩家状态首版、逐维度难度和游戏规则分支、模组维度覆盖、外部配置界面 | 单文件配置和外部 C++ 界面已做，规则编辑待做 |
 | 后续 | 运行时增删维度、客户端兼容、更多模组适配 | 未开始 |
 
 ---
@@ -448,16 +471,20 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 审计只处理已加载区块，离线和未加载区块不保证
 - 系统暂存条目不会自动返还，需要管理员 `claim`
 - Curios 和 FTB 没有装对应模组时不会加载兼容类，也没做运行验证
-- 已经生成内容的主动清理
+- 宠物/坐骑远处背包和模组容器深层内容不保证
 
 已知坑（正常不容易触发）：
 
 - 背包 attachment 只保存原版 41 槽，不含 Curios、末影箱和容器。
-- 潜影盒/背包里的嵌套容器不递归扫描。
-- 宠物、坐骑和运输实体背包不扫描。
-- 末影箱恢复不走内容策略，自动化模组可能绕过菜单。
+- 原版潜影盒/收纳袋递归扫描；模组容器只清直接拒绝的条目，深层嵌套不保证。
+- 宠物和坐骑只扫玩家 16 格内拥有或骑乘的实体，远处依赖审计和区块清理。
+- 末影箱只在登录和切维度恢复时过滤，不拦运行时打开菜单。
 - 配置只支持精确 ID 和 `namespace:*`，`*` 与 `#tag` 不匹配。
-- 注册表存在性只校验 blocks/items/entities。
+- 注册表存在性校验覆盖 blocks/items/entities/biomes/structures/features，recipes/loot 走资源目录；动态生成的内容不保证。
+- `time` 跟着维度类型的默认时钟走，共享同一个时钟的维度会共享时间。
+- 天气切换有 `rainLevel` 渐变，不是瞬间完全消失。
+- 主动清理只清内容策略里显式拒绝的方块和实体；未知内容仍然拦截交互和进暂存，但不清方块。
+- 主动清理默认 `remove`，只处理区块加载时已经存在的内容，不清理之后新放的内容。
 - 数据包在服务器启动事件里生成，新维度要重启才生效。
 - `/gamerule` 命令仍写全局规则，逐维度规则只读配置。
 - 客户端难度显示仍可能是全局值。
@@ -471,7 +498,8 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 仍未完成：
 
 - 内容拦截、审计、玩家切维度状态、末影箱、Curios、FTB 和 Waystones 传送的游戏内验证。
-- 外部 C++ 界面的真实交互验证。
+- 外部 C++ 界面的规则/难度编辑和真实交互验证。
+- 玩家游戏模式、动物生成、模组嵌套容器、宠物/坐骑背包的实机验证。
 
 ## 26.1.2 关键变化
 
@@ -481,8 +509,9 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 旧字段 `ultrawarm`、`natural`、`effects`、`fixed_time` 不要再用。
 - `ResourceLocation` 改名为 `Identifier`。
 - `LevelStem` 增加 `seedOverride`，NeoForge 增加 `neoforge:seed_override`。
-- 非主世界 `ServerLevel` 使用 `DerivedLevelData` 转发部分世界数据，逐维度难度、时间、游戏模式需要额外处理。
-- 游戏规则默认是服务器级，逐维度规则要自己维护。
+- 非主世界 `ServerLevel` 使用 `DerivedLevelData` 转发部分世界数据；逐维度难度、时间、游戏模式由本模组服务处理。
+- 游戏规则默认是服务器级，逐维度规则由 `ServerLevelMixin` 接管。
+- 时间和天气在 26.1 走时钟/timeline；本模组用默认时钟和 `ServerLevelWeatherMixin` 做逐维度控制。
 - 26.1 起不少游戏规则 ID 改成 snake_case，配置里不要写旧名字。
 
 ## 计划的项目结构
@@ -510,9 +539,15 @@ src/main/java/.../dimensionmanagement/
     ContentPolicyService.java
     ContentInterceptor.java
     InventorySanitizer.java
+    NestedItemSanitizer.java
   runtime/
     InfiniverseAdapter.java
     RuntimeProfileService.java
+  rules/
+    DimensionModeService.java
+    DimensionRulesService.java
+    SpawnPolicyService.java
+    TimeWeatherService.java
   teleport/
     TeleportService.java
     WaystonesCompat.java
@@ -522,6 +557,7 @@ src/main/java/.../dimensionmanagement/
   quarantine/
     QuarantineStore.java
   audit/
+    ActiveCleanupService.java
     ContentAuditService.java
   player/
     EnderChestStore.java
@@ -533,7 +569,10 @@ src/main/java/.../dimensionmanagement/
   command/
     DmCommand.java
   mixin/
-    ...
+    ChunkGeneratorMixin.java
+    LevelAccessorMixin.java
+    ServerLevelMixin.java
+    ServerLevelWeatherMixin.java
 src/main/resources/
   dimensionmanagement.mixins.json
   data/dimensionmanagement/...

@@ -6,13 +6,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.core.Registry;
-import net.minecraft.core.RegistryAccess;
+import java.util.Set;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.packs.resources.ResourceManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -50,35 +51,74 @@ public final class ConfigService {
         LOGGER.error("维度配置进入安全模式: {}", reason);
     }
 
-    public List<String> validateKnownContentIds(RegistryAccess registryAccess) {
+    public List<String> validateKnownContentIds(MinecraftServer server) {
         List<String> errors = new ArrayList<>();
-        Map<String, Registry<?>> registries = new HashMap<>();
-        registries.put("blocks", registryAccess.lookupOrThrow(Registries.BLOCK));
-        registries.put("items", registryAccess.lookupOrThrow(Registries.ITEM));
-        registries.put("entities", registryAccess.lookupOrThrow(Registries.ENTITY_TYPE));
-        // 坑：只校验 blocks/items/entities，biomes/recipes/structures/loot/features 不校验存在性。
+        Map<String, Set<Identifier>> known = new HashMap<>();
+        var registries = server.registryAccess();
+        known.put("blocks", new HashSet<>(registries.lookupOrThrow(Registries.BLOCK).keySet()));
+        known.put("items", new HashSet<>(registries.lookupOrThrow(Registries.ITEM).keySet()));
+        known.put("entities", new HashSet<>(registries.lookupOrThrow(Registries.ENTITY_TYPE).keySet()));
+        known.put("biomes", new HashSet<>(registries.lookupOrThrow(Registries.BIOME).keySet()));
+        known.put("structures", new HashSet<>(registries.lookupOrThrow(Registries.STRUCTURE).keySet()));
+
+        Set<Identifier> features = new HashSet<>(
+                registries.lookupOrThrow(Registries.CONFIGURED_FEATURE).keySet()
+        );
+        features.addAll(registries.lookupOrThrow(Registries.PLACED_FEATURE).keySet());
+        known.put("features", features);
+
+        ResourceManager resources = server.getResourceManager();
+        Set<Identifier> recipes = resourceIds(resources, "recipe");
+        recipes.addAll(resourceIds(resources, "recipes"));
+        known.put("recipes", recipes);
+
+        Set<Identifier> loot = resourceIds(resources, "loot_table");
+        loot.addAll(resourceIds(resources, "loot_tables"));
+        known.put("loot", loot);
 
         for (DimensionConfig config : result.dimensions().values()) {
             for (Map.Entry<String, ContentPolicy.CategoryPolicy> category : config.content().categories().entrySet()) {
-                Registry<?> registry = registries.get(category.getKey());
-                if (registry == null) {
+                Set<Identifier> ids = known.get(category.getKey());
+                if (ids == null) {
                     continue;
                 }
-                List<String> ids = new ArrayList<>();
-                ids.addAll(category.getValue().allow());
-                ids.addAll(category.getValue().deny());
-                for (String id : ids) {
+                List<String> configured = new ArrayList<>();
+                configured.addAll(category.getValue().allow());
+                configured.addAll(category.getValue().deny());
+                for (String id : configured) {
                     if (id.startsWith("#") || id.endsWith(":*")) {
                         continue;
                     }
                     Identifier key = Identifier.tryParse(id);
-                    if (key == null || !registry.containsKey(key)) {
+                    if (key == null || !ids.contains(key)) {
                         errors.add(config.id() + ": 未知 " + category.getKey() + " 条目 " + id);
                     }
                 }
             }
         }
         return errors;
+    }
+
+    private static Set<Identifier> resourceIds(ResourceManager manager, String folder) {
+        Set<Identifier> ids = new HashSet<>();
+        String prefix = folder + "/";
+        for (Identifier resource : manager.listResources(
+                folder,
+                path -> path.getPath().endsWith(".json")
+        ).keySet()) {
+            String path = resource.getPath();
+            if (path.startsWith(prefix)) {
+                path = path.substring(prefix.length());
+            }
+            if (path.endsWith(".json")) {
+                path = path.substring(0, path.length() - 5);
+            }
+            Identifier id = Identifier.tryParse(resource.getNamespace() + ":" + path);
+            if (id != null) {
+                ids.add(id);
+            }
+        }
+        return ids;
     }
 
     public DimensionConfigLoader.LoadResult validate() {

@@ -30,11 +30,22 @@ public final class DimensionRulesService {
         for (DimensionConfig config : result.dimensions().values()) {
             JsonObject ruleConfig = config.rules();
             JsonElement gameRulesElement = ruleConfig.get("gamerules");
-            if (gameRulesElement != null
+            boolean hasGameRules = gameRulesElement != null
                     && gameRulesElement.isJsonObject()
-                    && gameRulesElement.getAsJsonObject().size() > 0) {
+                    && gameRulesElement.getAsJsonObject().size() > 0;
+            JsonElement spawnElement = ruleConfig.get("spawn");
+            JsonObject spawn = spawnElement != null && spawnElement.isJsonObject()
+                    ? spawnElement.getAsJsonObject()
+                    : null;
+            boolean hasSpawnRules = hasSpawnRules(spawn);
+            if (hasGameRules || hasSpawnRules) {
                 GameRules dimensionRules = server.getGameRules().copy(server.getWorldData().enabledFeatures());
-                applyGameRules(dimensionRules, gameRulesElement.getAsJsonObject(), config.id());
+                if (hasGameRules) {
+                    applyGameRules(dimensionRules, gameRulesElement.getAsJsonObject(), config.id());
+                }
+                if (hasSpawnRules) {
+                    applySpawnRules(dimensionRules, spawn);
+                }
                 newRules.put(config.id(), dimensionRules);
             }
 
@@ -63,6 +74,48 @@ public final class DimensionRulesService {
 
     public static Difficulty difficultyFor(Identifier dimension) {
         return difficulties.get(dimension);
+    }
+
+    private static boolean hasSpawnRules(JsonObject spawn) {
+        return spawn != null
+                && (spawn.has("patrols") || spawn.has("phantoms") || spawn.has("wandering_trader"));
+    }
+
+    private static void applySpawnRules(GameRules target, JsonObject spawn) {
+        applyBooleanRule(target, spawn.get("monsters"), "spawn_monsters", "doMobSpawning");
+        applyBooleanRule(target, spawn.get("patrols"), "spawn_patrols", "do_patrol_spawning", "doPatrolSpawning");
+        applyBooleanRule(target, spawn.get("phantoms"), "spawn_phantoms", "do_insomnia", "doInsomnia");
+        applyBooleanRule(
+                target,
+                spawn.get("wandering_trader"),
+                "spawn_wandering_traders",
+                "do_trader_spawning",
+                "doTraderSpawning"
+        );
+    }
+
+    private static void applyBooleanRule(GameRules target, JsonElement value, String... names) {
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) {
+            return;
+        }
+        GameRule<?> rule = findRule(names);
+        if (rule == null || rule.gameRuleType() != GameRuleType.BOOL) {
+            return;
+        }
+        @SuppressWarnings("unchecked")
+        GameRule<Boolean> booleanRule = (GameRule<Boolean>) rule;
+        target.set(booleanRule, value.getAsBoolean(), null);
+    }
+
+    private static GameRule<?> findRule(String... names) {
+        for (String name : names) {
+            Identifier id = Identifier.tryParse("minecraft:" + name);
+            GameRule<?> rule = id == null ? null : BuiltInRegistries.GAME_RULE.getValue(id);
+            if (rule != null) {
+                return rule;
+            }
+        }
+        return null;
     }
 
     private static void applyGameRules(GameRules target, JsonObject values, Identifier dimension) {

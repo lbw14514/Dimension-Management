@@ -1,0 +1,338 @@
+package com.wuyulbw.dimensionmanagement.audit;
+
+import com.mojang.logging.LogUtils;
+import com.google.gson.JsonElement;
+import com.wuyulbw.dimensionmanagement.config.ConfigService;
+import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
+import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
+import com.wuyulbw.dimensionmanagement.content.NestedItemSanitizer;
+import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
+import java.util.ArrayDeque;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemUtil;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
+import org.slf4j.Logger;
+
+public final class ActiveCleanupService {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int MAX_QUEUE = 512;
+    private static final int MAX_SECTIONS_PER_TICK = 8;
+    private static final int MAX_BLOCK_CHECKS_PER_TICK = 4096;
+
+    private final ConfigService configService;
+    private final ContentPolicyService policy;
+    private final ArrayDeque<ChunkTask> queue = new ArrayDeque<>();
+    private final Set<ChunkKey> enqueued = new HashSet<>();
+
+    public ActiveCleanupService(ConfigService configService, ContentPolicyService policy) {
+        this.configService = configService;
+        this.policy = policy;
+    }
+
+    public void register() {
+        NeoForge.EVENT_BUS.addListener(this::onChunkLoad);
+        NeoForge.EVENT_BUS.addListener(this::onServerTick);
+        NeoForge.EVENT_BUS.addListener(this::onServerStopped);
+    }
+
+    private void onChunkLoad(ChunkEvent.Load event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) {
+            return;
+        }
+        if ("off".equals(cleanupMode(level))) {
+            return;
+        }
+        ChunkKey key = new ChunkKey(level.dimension().identifier(), event.getChunk().getPos());
+        if (!enqueued.add(key)) {
+            return;
+        }
+        if (queue.size() >= MAX_QUEUE) {
+            ChunkTask dropped = queue.poll();
+            if (dropped != null) {
+                enqueued.remove(new ChunkKey(
+                        dropped.level.dimension().identifier(),
+                        dropped.chunk.getPos()
+                ));
+            }
+        }
+        queue.add(new ChunkTask(level, event.getChunk()));
+    }
+
+    private void onServerTick(ServerTickEvent.Post event) {
+        int sections = 0;
+        int checks = 0;
+        while (!queue.isEmpty()
+                && sections < MAX_SECTIONS_PER_TICK
+                && checks < MAX_BLOCK_CHECKS_PER_TICK) {
+            ChunkTask task = queue.peek();
+            String mode = cleanupMode(task.level);
+            if ("off".equals(mode)) {
+                finish(task);
+                continue;
+            }
+            if (!task.sanitized) {
+                sanitizeChunk(task, mode);
+                task.sanitized = true;
+            }
+            if (!"remove".equals(mode)) {
+                finish(task);
+                continue;
+            }
+            checks += processNextSection(task, MAX_BLOCK_CHECKS_PER_TICK - checks);
+            sections++;
+            if (task.nextSection >= task.chunk.getSections().length) {
+                finish(task);
+            }
+        }
+    }
+
+    private void onServerStopped(ServerStoppedEvent event) {
+        queue.clear();
+        enqueued.clear();
+    }
+
+    private void finish(ChunkTask task) {
+        queue.poll();
+        enqueued.remove(new ChunkKey(task.level.dimension().identifier(), task.chunk.getPos()));
+    }
+
+    private void sanitizeChunk(ChunkTask task, String mode) {
+        QuarantineStore store = QuarantineStore.get(task.level.getServer());
+        for (BlockEntity blockEntity : task.chunk.getBlockEntities().values()) {
+            if (blockEntity instanceof Container container) {
+                NestedItemSanitizer.sanitizeContainer(
+                        task.level, null, container, policy, store, "cleanup", false
+                );
+            }
+            ResourceHandler<ItemResource> handler = task.level.getCapability(
+                    Capabilities.Item.BLOCK,
+                    blockEntity.getBlockPos(),
+                    blockEntity.getBlockState(),
+                    blockEntity,
+                    null
+            );
+            if (handler != null) {
+                NestedItemSanitizer.sanitizeHandler(task.level, handler, policy, store, "cleanup");
+            }
+        }
+
+        for (Entity entity : entitiesInChunk(task.level, task.chunk)) {
+            if (entity instanceof ServerPlayer) {
+                continue;
+            }
+            Identifier type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+            boolean denied = type != null
+                    && policy.explicitlyDenied(
+                            task.level,
+                            type,
+                            ContentPolicyService.CATEGORY_ENTITIES
+                    );
+            if (!denied) {
+                NestedItemSanitizer.sanitizeEntity(task.level, entity, policy, store, "cleanup");
+                continue;
+            }
+            if ("remove".equals(mode)) {
+                quarantineEntityItems(task.level, entity, store);
+                LOGGER.warn(
+                        "主动清理实体 {} @ {} {}",
+                        type,
+                        task.level.dimension().identifier(),
+                        entity.position()
+                );
+                entity.discard();
+            }
+        }
+    }
+
+    private int processNextSection(ChunkTask task, int budget) {
+        LevelChunkSection[] sections = task.chunk.getSections();
+        if (task.nextSection >= sections.length || budget <= 0) {
+            return 0;
+        }
+        LevelChunkSection section = sections[task.nextSection];
+        if (section == null
+                || section.hasOnlyAir()
+                || !section.maybeHas(deniedBlock(task.level))) {
+            task.nextSection++;
+            task.nextBlock = 0;
+            return 0;
+        }
+
+        int checks = 0;
+        int index = task.nextBlock;
+        for (; index < 4096 && checks < budget; index++, checks++) {
+            int x = index & 15;
+            int z = (index >> 4) & 15;
+            int y = (index >> 8) & 15;
+            BlockState state = section.getBlockState(x, y, z);
+            if (state.isAir()) {
+                continue;
+            }
+            Identifier id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+            if (id == null || !policy.explicitlyDenied(
+                    task.level,
+                    id,
+                    ContentPolicyService.CATEGORY_BLOCKS
+            )) {
+                continue;
+            }
+            BlockPos pos = new BlockPos(
+                    task.chunk.getPos().getMinBlockX() + x,
+                    SectionPos.sectionToBlockCoord(
+                            task.chunk.getSectionYFromSectionIndex(task.nextSection)
+                    ) + y,
+                    task.chunk.getPos().getMinBlockZ() + z
+            );
+            logBlock(task.level, pos, id);
+            task.level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+        }
+        task.nextBlock = index;
+        if (index >= 4096) {
+            task.nextSection++;
+            task.nextBlock = 0;
+        }
+        return checks;
+    }
+
+    private java.util.function.Predicate<BlockState> deniedBlock(ServerLevel level) {
+        return state -> {
+            if (state.isAir()) {
+                return false;
+            }
+            Identifier id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+            return id != null && policy.explicitlyDenied(
+                    level,
+                    id,
+                    ContentPolicyService.CATEGORY_BLOCKS
+            );
+        };
+    }
+
+    private List<Entity> entitiesInChunk(ServerLevel level, LevelChunk chunk) {
+        AABB box = new AABB(
+                chunk.getPos().getMinBlockX(),
+                level.getMinY(),
+                chunk.getPos().getMinBlockZ(),
+                chunk.getPos().getMaxBlockX() + 1,
+                level.getMaxY() + 1,
+                chunk.getPos().getMaxBlockZ() + 1
+        );
+        return level.getEntitiesOfClass(Entity.class, box);
+    }
+
+    private void quarantineEntityItems(ServerLevel level, Entity entity, QuarantineStore store) {
+        Identifier dimension = level.dimension().identifier();
+        if (entity instanceof Container container) {
+            for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                ItemStack stack = container.getItem(slot);
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                store.quarantineSystem(dimension, stack.copy(), "cleanup_entity");
+                container.setItem(slot, ItemStack.EMPTY);
+            }
+            container.setChanged();
+        }
+
+        ResourceHandler<ItemResource> handler = entity.getCapability(Capabilities.Item.ENTITY);
+        if (handler == null) {
+            return;
+        }
+        for (int slot = 0; slot < handler.size(); slot++) {
+            ItemStack stack = ItemUtil.getStack(handler, slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            ItemResource resource = ItemResource.of(stack);
+            try (Transaction transaction = Transaction.openRoot()) {
+                int extracted = handler.extract(slot, resource, stack.getCount(), transaction);
+                if (extracted <= 0) {
+                    continue;
+                }
+                transaction.commit();
+                store.quarantineSystem(dimension, resource.toStack(extracted), "cleanup_entity");
+            }
+        }
+    }
+
+    private void logBlock(ServerLevel level, BlockPos pos, Identifier id) {
+        String nbt = "";
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        if (blockEntity != null) {
+            try {
+                String text = blockEntity.saveWithFullMetadata(level.registryAccess()).toString();
+                nbt = text.length() > 2000 ? text.substring(0, 2000) + "..." : text;
+            } catch (RuntimeException exception) {
+                nbt = "NBT读取失败: " + exception.getMessage();
+            }
+        }
+        LOGGER.warn(
+                "主动清理方块 {} @ {} {} {}",
+                id,
+                level.dimension().identifier(),
+                pos,
+                nbt
+        );
+    }
+
+    private String cleanupMode(ServerLevel level) {
+        if (policy.isSafeMode()) {
+            return "off";
+        }
+        DimensionConfig config = configService.result().dimensions().get(
+                level.dimension().identifier()
+        );
+        if (config == null) {
+            return "off";
+        }
+        JsonElement cleanup = config.rules().get("cleanup");
+        if (cleanup != null && cleanup.isJsonPrimitive() && cleanup.getAsJsonPrimitive().isString()) {
+            return switch (cleanup.getAsString()) {
+                case "remove", "keep", "off" -> cleanup.getAsString();
+                default -> "remove";
+            };
+        }
+        return "remove";
+    }
+
+    private static final class ChunkTask {
+        private final ServerLevel level;
+        private final LevelChunk chunk;
+        private int nextSection;
+        private int nextBlock;
+        private boolean sanitized;
+
+        private ChunkTask(ServerLevel level, LevelChunk chunk) {
+            this.level = level;
+            this.chunk = chunk;
+        }
+    }
+
+    private record ChunkKey(Identifier dimension, ChunkPos pos) {
+    }
+}

@@ -1,5 +1,8 @@
 package com.wuyulbw.dimensionmanagement.player;
 
+import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
+import com.wuyulbw.dimensionmanagement.content.NestedItemSanitizer;
+import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.resources.Identifier;
@@ -10,6 +13,12 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 public final class EnderChestService {
+    private final ContentPolicyService policy;
+
+    public EnderChestService(ContentPolicyService policy) {
+        this.policy = policy;
+    }
+
     public void register() {
         NeoForge.EVENT_BUS.addListener(this::onLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onLoggedOut);
@@ -105,10 +114,25 @@ public final class EnderChestService {
     }
 
     private void apply(ServerPlayer player, List<ItemStack> stacks) {
-        // 坑：恢复末影箱不走内容策略，自动化模组可绕过菜单读取违禁物品。
         var inventory = player.getEnderChestInventory();
+        MinecraftServer server = player.level().getServer();
+        QuarantineStore store = server == null ? null : QuarantineStore.get(server);
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-            inventory.setItem(slot, slot < stacks.size() ? stacks.get(slot).copy() : ItemStack.EMPTY);
+            ItemStack stack = slot < stacks.size() ? stacks.get(slot).copy() : ItemStack.EMPTY;
+            if (store != null && !stack.isEmpty()) {
+                NestedItemSanitizer.Result result = NestedItemSanitizer.sanitizeStack(
+                        player.level(),
+                        player,
+                        stack,
+                        policy,
+                        store,
+                        "ender_chest",
+                        true,
+                        6
+                );
+                stack = result.stack();
+            }
+            inventory.setItem(slot, stack);
         }
         inventory.setChanged();
     }

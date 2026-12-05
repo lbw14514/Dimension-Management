@@ -8,11 +8,12 @@ import net.minecraft.resources.Identifier;
 public record ContentPolicy(
         Rule defaultRule,
         Rule unknownRule,
-        // 坑：logUnknown 目前只解析不记录，deny_and_log 不会写日志。
         boolean logUnknown,
         Map<String, Rule> mods,
         Map<String, CategoryPolicy> categories
 ) {
+    public record Resolution(Rule rule, boolean explicit) {
+    }
     public enum Rule {
         ALLOW,
         DENY;
@@ -40,22 +41,26 @@ public record ContentPolicy(
         }
     }
 
-    public Rule decide(Identifier id, String category) {
+    public Resolution resolve(Identifier id, String category) {
         CategoryPolicy categoryPolicy = categories.get(category);
         if (categoryPolicy != null) {
             if (categoryPolicy.explicitlyDenies(id)) {
-                return Rule.DENY;
+                return new Resolution(Rule.DENY, true);
             }
             if (categoryPolicy.explicitlyAllows(id)) {
-                return Rule.ALLOW;
+                return new Resolution(Rule.ALLOW, true);
             }
         }
 
         Rule modRule = mods.get(id.getNamespace());
         if (modRule != null) {
-            return modRule;
+            return new Resolution(modRule, true);
         }
-        return unknownRule == null ? defaultRule : unknownRule;
+        return new Resolution(unknownRule == null ? defaultRule : unknownRule, false);
+    }
+
+    public Rule decide(Identifier id, String category) {
+        return resolve(id, category).rule();
     }
 
     public static ContentPolicy denyAll() {
@@ -63,6 +68,6 @@ public record ContentPolicy(
     }
 
     public static ContentPolicy allowAll() {
-        return new ContentPolicy(Rule.ALLOW, null, true, Map.of(), Map.of());
+        return new ContentPolicy(Rule.ALLOW, null, false, Map.of(), Map.of());
     }
 }

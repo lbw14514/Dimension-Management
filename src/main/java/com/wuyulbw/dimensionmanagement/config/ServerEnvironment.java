@@ -9,12 +9,14 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.LevelStem;
+import net.minecraft.world.level.gamerules.GameRuleType;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforgespi.language.IModInfo;
 
@@ -26,12 +28,16 @@ public record ServerEnvironment(
         List<String> noiseSettings,
         List<String> biomePresets,
         List<String> worldPresets,
-        List<ExistingDimension> existingDimensions
+        List<ExistingDimension> existingDimensions,
+        List<GameruleEntry> gamerules
 ) {
     public record ModEntry(String id, String name, String version) {
     }
 
     public record ExistingDimension(String id, String dimensionType, boolean loaded) {
+    }
+
+    public record GameruleEntry(String id, String type) {
     }
 
     public static ServerEnvironment capture(MinecraftServer server) {
@@ -75,6 +81,14 @@ public record ServerEnvironment(
                 .sorted(Comparator.comparing(ExistingDimension::id))
                 .toList();
 
+        List<GameruleEntry> gamerules = BuiltInRegistries.GAME_RULE.entrySet().stream()
+                .map(entry -> new GameruleEntry(
+                        entry.getKey().identifier().toString(),
+                        entry.getValue().gameRuleType() == GameRuleType.BOOL ? "bool" : "int"
+                ))
+                .sorted(Comparator.comparing(GameruleEntry::id))
+                .toList();
+
         return new ServerEnvironment(
                 minecraftVersion,
                 neoforgeVersion,
@@ -83,7 +97,8 @@ public record ServerEnvironment(
                 noiseSettings,
                 biomePresets,
                 worldPresets,
-                existingDimensions
+                existingDimensions,
+                gamerules
         );
     }
 
@@ -116,6 +131,15 @@ public record ServerEnvironment(
             existingArray.add(dimensionJson);
         }
         json.add("existing_dimensions", existingArray);
+
+        JsonArray gameruleArray = new JsonArray();
+        for (GameruleEntry gamerule : gamerules) {
+            JsonObject gameruleJson = new JsonObject();
+            gameruleJson.addProperty("id", gamerule.id());
+            gameruleJson.addProperty("type", gamerule.type());
+            gameruleArray.add(gameruleJson);
+        }
+        json.add("gamerules", gameruleArray);
         return json;
     }
 
