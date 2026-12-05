@@ -3,5 +3,10 @@
   "dimensionmanagement.message.content_blocked": "This dimension does not allow %s",
   "dimensionmanagement.message.content_quarantined": "%s item(s) moved to quarantine",
   "dimensionmanagement.message.content_released": "%s item(s) returned from quarantine",
-  "dimensionmanagement.message.waystone_blocked": "Waystone travel is not allowed in this direction"
+  "dimensionmanagement.message.waystone_blocked": "Waystone travel is not allowed in this direction",
+  "dimensionmanagement.worldgen.title": "Per-Dimension Structure Generation",
+  "dimensionmanagement.worldgen.hint": "Disabled dimensions stop generating new structures. Existing structures stay.",
+  "dimensionmanagement.worldgen.not_in_preset": "This dimension is not in the current preset",
+  "dimensionmanagement.worldgen.structures.tooltip": "Allow this dimension to generate new structures",
+  "dimensionmanagement.worldgen.save_failed": "Save failed: %s"
 }

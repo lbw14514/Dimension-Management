@@ -12,7 +12,7 @@
 
 **作者** 雾雨卢本伟  
 **目标版本** Minecraft 26.1.2 / NeoForge 26.1.2.x / Java 25  
-**当前状态** 开发服务器实测通过：自定义维度、`/dm` 命令、逐维度规则和难度、Waystones 兼容加载、安全模式；玩家交互未用真实客户端验证
+**当前状态** 开发服务器实测通过：自定义维度、`/dm` 命令、逐维度规则和难度、逐维度结构开关、Waystones 兼容加载、安全模式；世界创建界面和玩家交互未用真实客户端验证
 
 | 项目 | 状态 |
 |---|---|
@@ -37,7 +37,10 @@
 - `execute in dimensionmanagement:sky_test run gamerule spawn_monsters` 返回 false
 - `execute in dimensionmanagement:sky_test run difficulty` 返回 Hard
 - Waystones 26.1.2.19、Balm、Shogi 加载成功，兼容层注册无异常
+- `worldgen.json` 结构开关加载 2 个维度，首次启动成功冻结到世界目录
+- `ChunkGeneratorMixin` 应用成功，没有注入错误
 - 未做玩家切维度状态、Waystones 菜单和传送、FTB、Curios 运行验证
+- 未做真实客户端世界创建界面的可视化验证
 
 ---
 
@@ -74,6 +77,8 @@
 | 逐维度游戏模式 | 进入时继承、给默认值或强制设置 | 规划 |
 | 逐维度游戏规则 | 配置驱动，Mixin 接管 `ServerLevel#getGameRules` | M1 已实现，无 GUI |
 | 逐维度难度 | 单独分支，先做逻辑难度，再做原版难度重定向 | 规划 |
+| 逐维度结构生成开关 | `worldgen.json` 控制，Mixin 拦截结构起点生成 | 已实现，界面未可视化验证 |
+| 世界创建逐维度界面 | 世界创建界面打开逐维度结构开关 | 已实现第一版，只含结构开关 |
 | 内容策略 | 模组级默认加单条目覆盖，单条目优先，未知内容默认拒绝并记录 | M1 部分实现 |
 | 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和领取 | M1 已实现，待验证 |
 | 内容审计 | 每 20 tick 扫描玩家周围 8 个已加载区块，容器和物品处理器都查 | M1 已实现，待验证 |
@@ -154,18 +159,20 @@ NeoForge 的注册表是全局的。方块、物品、实体、生物群系、�
 
 ## 新建世界
 
-计划提供两种方式：
+当前做的是第一版：
 
-- 单人游戏：自定义世界创建界面，逐维度选生成器、维度类型、种子和规则。
-- 专用服务器：用配置生成世界预设，或者通过 `level-type` 指定预设。
+- 单人游戏：世界创建界面点 `自定义类型` 打开 `逐维度结构生成` 界面，按维度开关结构生成。
+- 专用服务器：直接编辑 `config/dimension-management/worldgen.json`。
 
 需要提前知道的边界：
 
-- 生成器、维度类型、种子可以逐维度配置。
-- 结构生成开关首版不做逐维度，后续用 Mixin 在结构生成入口拦截。
+- 这一版只做结构开关和维度信息展示，生成器、维度类型、种子仍然走原版界面或维度 JSON。
+- 结构开关只拦新结构起点，已经生成的结构不会删除。
+- 世界创建界面只挂在原版的 normal、large_biomes 和 amplified 预设上，其他预设没有入口。
 - 游戏模式本质是玩家状态，逐维度做“进入时应用”或“首次进入给默认值”。
 - 难度和游戏规则单独开分支做，JSON 配置加 GUI。难点是重定向原版全局读取，不是界面本身。
-- 当前没有 profile 冻结。每次启动会重写已生成维度，改高度、类型或生成器会影响旧世界，必须先备份。
+- 结构开关会在世界第一次启动时冻结到世界目录，之后改全局 `worldgen.json` 不影响旧世界。
+- 当前没有 worldgen profile 冻结。每次启动会重写已生成维度，改高度、类型或生成器会影响旧世界，必须先备份。
 
 ## 配置文件
 
@@ -369,6 +376,28 @@ config/dimension-management/dimensions/dimensionmanagement/sky_realm.json
 
 `preset` 会从服务器注册表读取维度类型，编码成 JSON 后递归合并 `overrides`。生成新维度后要重启服务器，第一次加载前数据包必须已经在世界目录里。
 
+### 逐维度结构生成
+
+结构开关和维度生成配置分开，放在 `config/dimension-management/worldgen.json`：
+
+```json
+{
+  "schema_version": 1,
+  "dimensions": {
+    "minecraft:overworld": { "structures": true },
+    "dimensionmanagement:sky_realm": { "structures": false }
+  }
+}
+```
+
+规则：
+
+- 没写的维度默认生成结构。
+- 只影响新的结构起点，不删除已经生成的结构。
+- 世界第一次启动时会把全局文件复制到 `<world>/dimension-management/worldgen.json`，之后只认世界目录里的这份。
+- 想改已有世界的结构开关，编辑世界目录里的文件，再重启。
+- 关闭结构后，`/locate structure` 在这类维度里找不到新结构是正常现象。
+
 ## 命令
 
 命令名还没定，先按 `/dm` 设计：
@@ -473,7 +502,7 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 |---|---|---|
 | M0 技术验证 | 项目骨架、配置读取、维度清单、`/dm` 命令、数据包生成、构建和测试 | 进行中，传送和服务器加载验证未做 |
 | M1 Alpha | 逐维度生成器、种子、刷怪、游戏模式、内容策略、隔离仓库、审计、清理、世界生成过滤 | 进行中，审计、末影箱、Curios、FTB 和命令已做 |
-| M2 Beta | 玩家状态首版、逐维度难度和游戏规则分支、模组维度覆盖、世界创建界面 | 未开始 |
+| M2 Beta | 玩家状态首版、逐维度难度和游戏规则分支、模组维度覆盖、世界创建界面 | 世界创建界面第一版已做，只含结构开关 |
 | 后续 | 运行时增删维度、客户端兼容、更多模组适配 | 未开始 |
 
 ---
@@ -510,7 +539,9 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 支持 `neoforge:seed_override`。
 - 启动时自动生成数据包，`/dm build` 可以手动重建。
 - `/dm list`、`/dm validate`、`/dm build`、`/dm dump` 已实现。
-- JUnit 测试覆盖配置解析、内容策略判定、数据包生成和 preset 合并。
+- 逐维度结构生成开关：`worldgen.json` 加 `ChunkGenerator#createStructures` Mixin。
+- 世界创建第一版：normal、large_biomes、amplified 预设的逐维度结构开关界面。
+- JUnit 测试覆盖配置解析、内容策略判定、数据包生成、preset 合并和 worldgen 开关读写。
 - GitHub Actions 构建工作流已添加。
 
 ## M1 内容拦截、审计和兼容层已落地
@@ -572,6 +603,10 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 客户端难度显示仍可能是全局值。
 - 玩家切维度状态切换没有用真实客户端验证。
 - Curios 崩溃窗口仍依赖自动保存周期。
+- 世界创建界面只覆盖 normal、large_biomes 和 amplified 预设，其他预设没有入口。
+- 世界创建界面没有真实客户端可视化验证，只保证编译和服务器加载。
+- 结构开关只拦 `ChunkGenerator#createStructures`，不删除已有结构，也不拦模组绕过原版结构入口直接写的结构。
+- 结构开关在第一次启动时冻结到世界目录，改全局 `worldgen.json` 不会回头影响旧世界。
 
 仍未完成：
 
@@ -630,6 +665,13 @@ src/main/java/.../dimensionmanagement/
     CuriosCompat.java
   compat/
     FtbQuestsCompat.java
+  worldgen/
+    WorldgenOverrides.java
+    WorldgenService.java
+  client/
+    DimensionManagementClient.java
+    DimensionPresetEditor.java
+    DimensionWorldgenScreen.java
   command/
     DmCommand.java
   mixin/

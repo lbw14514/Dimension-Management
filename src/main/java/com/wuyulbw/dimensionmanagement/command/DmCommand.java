@@ -13,6 +13,7 @@ import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
 import com.wuyulbw.dimensionmanagement.datapack.DatapackGenerator;
 import com.wuyulbw.dimensionmanagement.datapack.DatapackService;
 import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
+import com.wuyulbw.dimensionmanagement.worldgen.WorldgenService;
 import java.util.Comparator;
 import java.util.List;
 import net.minecraft.commands.CommandSourceStack;
@@ -248,6 +249,8 @@ public final class DmCommand {
                 .append(" | mods=")
                 .append(config.content().mods().size())
                 .append(" | categories=")
-                .append(config.content().categories().size());
+                .append(config.content().categories().size())
+                .append(" | structures=")
+                .append(WorldgenService.structuresEnabled(config.id()));
     }
 }
