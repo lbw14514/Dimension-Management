@@ -51,6 +51,7 @@
 - `ServerLevelWeatherMixin` 应用成功
 - RCON 控制台中文显示为问号是编码问题，命令执行正常
 - CuriosCrashStore 单测覆盖跨维度 sidecar 读写、保留其他维度、缺文件和坏文件回退
+- PlayerStateCrashStore 单测覆盖 sidecar 文件写入、跨维度保留、缺文件和坏文件回退；完整 ItemStack 编解码测试需要 FML 环境，未启用
 - 内容策略全分类 Mixin 启动成功：RecipeManager、Structure、LootTable、PlacedFeature 都应用
 - 战利品实测：允许的战利品表掉落 6 件，被拒的战利品表掉落 0 件
 - 配方静态策略单测通过
@@ -107,6 +108,7 @@
 | 传送 | Waystones 选择器过滤和服务端拦截已兼容；命令和传送门规划 | M1 部分实现 |
 | 数据隔离 | 26.1 原生逐维度区块、实体、POI、SavedData | 原生支持 |
 | 玩家状态隔离 | 背包、末影箱、Curios、经验、生命、饥饿、药水效果逐维度隔离；末影箱按维度独立存储并在恢复/打开时过滤 | 已实现 |
+| 玩家状态崩溃恢复 | 背包、经验、生命、饥饿、药水、末影箱写世界目录 sidecar，登录优先读 sidecar，1 秒同步 | 已实现，未实机验证 |
 | Curios 崩溃恢复 | 每次保存写世界目录 sidecar NBT，登录优先读 sidecar，1 秒同步 | 已实现，未实机验证 |
 
 ## 不能做什么
@@ -488,6 +490,7 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - `PlayerVitalsStore` 和 `PlayerVitalsService` 做逐维度经验、生命、饥饿和药水效果
 - `CuriosCompat` 和 `CuriosStateStore` 做逐维度 Curios 饰品栏
 - `CuriosCrashStore` 每 1 秒写世界目录 sidecar NBT，登录优先读 sidecar 做崩溃恢复
+- `PlayerStateCrashStore` 每 1 秒写背包、经验、生命、饥饿、药水、末影箱 sidecar，登录和切维度优先读 sidecar
 - `FtbQuestsCompat` 不取消 `ClaimRewardEvent.GrantItem`，发放后下一 tick 清洗并转暂存区
 - `WaystonesCompat` 用选择菜单事件过滤目标，用 `WaystoneTeleportEvent.Before` 做服务端拦截
 - 暂存区命令：`menu`、`list`、`listall`、`return`、`claim`、`destroy`
@@ -499,10 +502,11 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 系统暂存条目不会自动返还，需要管理员 `claim`
 - Curios 和 FTB 没有装对应模组时不会加载兼容类，也没做运行验证
 - 宠物/坐骑远处背包和模组容器深层内容不保证
+- 玩家状态 sidecar 没有做真实玩家崩溃、强杀和传送失败测试
 
 已知坑（正常不容易触发）：
 
-- 背包 attachment 只保存原版 41 槽，不含 Curios、末影箱和容器。
+- 背包 attachment 只保存原版 41 槽，不含 Curios、末影箱和容器；Curios 有独立 sidecar，末影箱和 vitals 在玩家状态 sidecar 里，容器和模组网络不覆盖。
 - 原版潜影盒/收纳袋递归扫描；模组容器通过物品能力清直接拒绝的条目，模组容器里再套模组容器不保证。
 - 骑乘实体必扫，其他拥有实体扫玩家 16 格内；远处依赖审计和区块清理。
 - 末影箱按维度独立存储，登录、切维度和打开菜单时过滤；关闭菜单时背包清洗也会再扫一遍。
@@ -520,6 +524,8 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 客户端难度显示仍可能是全局值。
 - 玩家切维度状态切换没有用真实客户端验证。
 - Curios 崩溃恢复最多回滚约 1 秒；sidecar 在 `<world>/dimension-management/curios/<uuid>.nbt`，未用 Curios 实机验证。
+- 玩家状态 sidecar 在 `<world>/dimension-management/player-state/<uuid>.nbt`，最多回滚约 1 秒；未做真实玩家崩溃实测。
+- 身外容器（AE2、Refined Storage、Mekanism 网络）不在玩家状态 sidecar 里，仍靠内容策略和审计。
 - 单文件里的 `server` 段每次启动都会被 mod 刷新，UI 对 `server` 的改动不会保留。
 - 单文件损坏时进安全模式，不覆盖原文件；需要手动修或删除后重新迁移。
 - 结构开关只拦 `ChunkGenerator#createStructures`，不删除已有结构，也不拦模组绕过原版结构入口直接写的结构。
@@ -595,6 +601,8 @@ src/main/java/.../dimensionmanagement/
     CuriosStateStore.java
     CuriosCrashStore.java
     CuriosCompat.java
+    PlayerStateCrashStore.java
+    PlayerStateCrashService.java
   compat/
     CompatibilityCatalog.java
     FtbQuestsCompat.java
@@ -685,7 +693,7 @@ Get-Content -LiteralPath runclient.log -Tail 80
 | 任务和奖励模组 | 全局任务界面、奖励发放、团队数据 | 奖励入口做适配；漏掉的靠审计；任务 UI 不在范围 |
 | 跨维度存储 | AE2、Refined Storage、EnderStorage 等 | 限制维度外仍可能访问内容；禁止相关方块和物品或列入兼容清单 |
 | 自定义容器和饰品 | 背包、饰品、工具带、宠物背包 | 能力或 API 适配加审计；不能只遍历原版槽位 |
-| 玩家状态模组 | 饰品、背包、墓碑、灵魂绑定 | 背包清洗、末影箱、Curios 已做；生命和饥饿待做；需要适配和崩溃测试 |
+| 玩家状态模组 | 饰品、背包、墓碑、灵魂绑定 | 背包、末影箱、Curios、生命、饥饿、药水已做；墓碑和灵魂绑定未适配；需要真实崩溃测试 |
 | 无法通用适配 | 自定义注册表、全局静态状态、异步网络 | 单独兼容清单；提供开关和 safe mode；不承诺通用修复 |
 | 地图和小地图 | 客户端行为，服务端改不了 | 文档说明；可选客户端兼容 |
 | 性能模组 | Mixin 冲突 | 客户端和服务端都测；提供 safe mode |

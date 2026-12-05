@@ -61,6 +61,7 @@ public final class EnderChestService {
         if (moved > 0) {
             player.getEnderChestInventory().setChanged();
         }
+        saveCurrent(player, player.level().dimension().identifier());
         return moved;
     }
 
@@ -89,8 +90,19 @@ public final class EnderChestService {
         Identifier from = event.getFrom().identifier();
         Identifier to = event.getTo().identifier();
 
-        store.save(player.getUUID(), from, snapshot(player));
-        if (store.contains(player.getUUID(), to)) {
+        List<ItemStack> source = snapshot(player);
+        store.save(player.getUUID(), from, source);
+        PlayerStateCrashStore.saveEnderChest(server, player.getUUID(), from, source);
+
+        List<ItemStack> crash = PlayerStateCrashStore.loadEnderChest(
+                server,
+                player.getUUID(),
+                to
+        );
+        if (crash != null) {
+            store.save(player.getUUID(), to, crash);
+            apply(player, crash);
+        } else if (store.contains(player.getUUID(), to)) {
             apply(player, store.load(player.getUUID(), to));
         } else {
             clear(player);
@@ -113,7 +125,17 @@ public final class EnderChestService {
         // restoreFrom 会让新旧玩家共用同一个末影箱对象，先把来源存成副本再覆盖目标
         List<ItemStack> source = snapshot(original);
         store.save(target.getUUID(), from, source);
-        if (store.contains(target.getUUID(), to)) {
+        PlayerStateCrashStore.saveEnderChest(server, target.getUUID(), from, source);
+
+        List<ItemStack> crash = PlayerStateCrashStore.loadEnderChest(
+                server,
+                target.getUUID(),
+                to
+        );
+        if (crash != null) {
+            store.save(target.getUUID(), to, crash);
+            apply(target, crash);
+        } else if (store.contains(target.getUUID(), to)) {
             apply(target, store.load(target.getUUID(), to));
         } else {
             clear(target);
@@ -127,21 +149,32 @@ public final class EnderChestService {
         }
         EnderChestStore store = EnderChestStore.get(server);
         Identifier dimension = player.level().dimension().identifier();
-        if (store.contains(player.getUUID(), dimension)) {
+        List<ItemStack> crash = PlayerStateCrashStore.loadEnderChest(
+                server,
+                player.getUUID(),
+                dimension
+        );
+        if (crash != null) {
+            store.save(player.getUUID(), dimension, crash);
+            apply(player, crash);
+        } else if (store.contains(player.getUUID(), dimension)) {
             apply(player, store.load(player.getUUID(), dimension));
         } else if (store.hasAny(player.getUUID())) {
             // 只保留首次装模组时当前维度的原末影箱，之后新维度默认空
             clear(player);
         } else {
-            store.save(player.getUUID(), dimension, snapshot(player));
+            List<ItemStack> snapshot = snapshot(player);
+            store.save(player.getUUID(), dimension, snapshot);
+            PlayerStateCrashStore.saveEnderChest(server, player.getUUID(), dimension, snapshot);
         }
     }
 
     private void saveCurrent(ServerPlayer player, Identifier dimension) {
-        // 坑：SavedData 依赖自动保存，崩溃可能回滚一个保存周期。
         MinecraftServer server = player.level().getServer();
         if (server != null) {
-            EnderChestStore.get(server).save(player.getUUID(), dimension, snapshot(player));
+            List<ItemStack> snapshot = snapshot(player);
+            EnderChestStore.get(server).save(player.getUUID(), dimension, snapshot);
+            PlayerStateCrashStore.saveEnderChest(server, player.getUUID(), dimension, snapshot);
         }
     }
 
@@ -176,6 +209,7 @@ public final class EnderChestService {
             inventory.setItem(slot, stack);
         }
         inventory.setChanged();
+        saveCurrent(player, player.level().dimension().identifier());
     }
 
     private void clear(ServerPlayer player) {

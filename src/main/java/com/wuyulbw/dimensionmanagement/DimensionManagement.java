@@ -16,6 +16,7 @@ import com.wuyulbw.dimensionmanagement.player.CuriosCompat;
 import com.wuyulbw.dimensionmanagement.player.EnderChestService;
 import com.wuyulbw.dimensionmanagement.player.InventoryIsolationService;
 import com.wuyulbw.dimensionmanagement.player.InventoryStateStore;
+import com.wuyulbw.dimensionmanagement.player.PlayerStateCrashService;
 import com.wuyulbw.dimensionmanagement.player.PlayerVitalsService;
 import com.wuyulbw.dimensionmanagement.player.PlayerVitalsStore;
 import com.wuyulbw.dimensionmanagement.rules.DimensionModeService;
@@ -43,6 +44,7 @@ public final class DimensionManagement {
     private final InventorySanitizer inventorySanitizer;
     private final ContentAuditService contentAuditService;
     private final ActiveCleanupService activeCleanupService;
+    private final PlayerStateCrashService playerStateCrashService;
     private final EnderChestService enderChestService;
     private final InventoryIsolationService inventoryIsolationService;
     private final PlayerVitalsService playerVitalsService;
@@ -64,6 +66,8 @@ public final class DimensionManagement {
         this.contentAuditService.register();
         this.activeCleanupService = new ActiveCleanupService(configService, contentPolicyService);
         this.activeCleanupService.register();
+        this.playerStateCrashService = new PlayerStateCrashService();
+        this.playerStateCrashService.register();
         this.enderChestService = new EnderChestService(contentPolicyService);
         this.enderChestService.register();
         this.inventoryIsolationService = new InventoryIsolationService();
