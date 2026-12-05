@@ -13,7 +13,8 @@ import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
 import com.wuyulbw.dimensionmanagement.datapack.DatapackGenerator;
 import com.wuyulbw.dimensionmanagement.datapack.DatapackService;
 import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
-import com.wuyulbw.dimensionmanagement.worldgen.WorldgenService;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import net.minecraft.commands.CommandSourceStack;
@@ -41,6 +42,7 @@ public final class DmCommand {
                 .then(Commands.literal("validate").executes(context -> validate(context, configService)))
                 .then(Commands.literal("build").executes(context -> build(context, datapackService)))
                 .then(Commands.literal("dump").executes(context -> dump(context, configService)))
+                .then(Commands.literal("export").executes(context -> export(context, configService)))
                 .then(Commands.literal("quarantine")
                         .then(Commands.literal("list")
                                 .executes(context -> listQuarantine(context, false)))
@@ -124,6 +126,20 @@ public final class DmCommand {
 
         context.getSource().sendSuccess(() -> Component.literal(message.toString()), false);
         return Command.SINGLE_SUCCESS;
+    }
+
+    private static int export(CommandContext<CommandSourceStack> context, ConfigService configService) {
+        try {
+            Path profile = configService.exportProfile(context.getSource().getServer());
+            context.getSource().sendSuccess(
+                    () -> Component.literal("已刷新运行时维度配置 " + profile),
+                    false
+            );
+            return Command.SINGLE_SUCCESS;
+        } catch (IOException exception) {
+            context.getSource().sendFailure(Component.literal("刷新失败: " + exception.getMessage()));
+            return 0;
+        }
     }
 
     private static int listQuarantine(CommandContext<CommandSourceStack> context, boolean all) {
@@ -251,6 +267,6 @@ public final class DmCommand {
                 .append(" | categories=")
                 .append(config.content().categories().size())
                 .append(" | structures=")
-                .append(WorldgenService.structuresEnabled(config.id()));
+                .append(config.structures());
     }
 }

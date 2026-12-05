@@ -18,7 +18,6 @@ import com.wuyulbw.dimensionmanagement.player.InventoryStateStore;
 import com.wuyulbw.dimensionmanagement.player.PlayerVitalsService;
 import com.wuyulbw.dimensionmanagement.player.PlayerVitalsStore;
 import com.wuyulbw.dimensionmanagement.rules.DimensionRulesService;
-import com.wuyulbw.dimensionmanagement.worldgen.WorldgenService;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
@@ -77,9 +76,8 @@ public final class DimensionManagement {
     }
 
     private void onServerStarting(ServerStartingEvent event) {
-        configService.reload();
-        LOGGER.info("维度配置目录 {} 已加载 {} 个维度", configService.configDir(), configService.result().dimensions().size());
-        WorldgenService.reload(event.getServer());
+        configService.reload(event.getServer());
+        LOGGER.info("运行时维度配置 {} 已加载 {} 个维度", configService.configDir(), configService.result().dimensions().size());
 
         if (!configService.isSafeMode()) {
             var invalidIds = configService.validateKnownContentIds(event.getServer().registryAccess());

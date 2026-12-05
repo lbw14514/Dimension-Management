@@ -95,7 +95,7 @@ public final class DatapackGenerator {
                 continue;
             }
             if (!"managed".equals(config.source())) {
-                errors.add(config.id() + ": source=" + config.source() + " 不生成数据包");
+                // existing 维度只挂规则和内容策略，不生成 dimension 数据包
                 continue;
             }
             if (registries == null) {

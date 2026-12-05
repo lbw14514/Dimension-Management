@@ -12,7 +12,7 @@
 
 **作者** 雾雨卢本伟  
 **目标版本** Minecraft 26.1.2 / NeoForge 26.1.2.x / Java 25  
-**当前状态** 开发服务器实测通过：自定义维度、`/dm` 命令、逐维度规则和难度、逐维度结构开关、Waystones 兼容加载、安全模式；世界创建界面和玩家交互未用真实客户端验证
+**当前状态** 开发服务器实测通过：自定义维度、`/dm` 命令、逐维度规则和难度、单文件运行时配置、逐维度结构开关、Waystones 兼容加载、安全模式；外部 C++ 界面和玩家交互未用真实客户端验证
 
 | 项目 | 状态 |
 |---|---|
@@ -37,10 +37,12 @@
 - `execute in dimensionmanagement:sky_test run gamerule spawn_monsters` 返回 false
 - `execute in dimensionmanagement:sky_test run difficulty` 返回 Hard
 - Waystones 26.1.2.19、Balm、Shogi 加载成功，兼容层注册无异常
-- `worldgen.json` 结构开关加载 2 个维度，首次启动成功冻结到世界目录
+- 旧多文件配置首次启动成功导出 `runtime-dimensions.json`，包含服务端环境和 4 个维度
+- 手动修改单文件后重启，加载 5 个维度，生成 2 个 managed 维度数据包
+- `/dm export` 能刷新服务端环境并保留 dimensions
 - `ChunkGeneratorMixin` 应用成功，没有注入错误
 - 未做玩家切维度状态、Waystones 菜单和传送、FTB、Curios 运行验证
-- 未做真实客户端世界创建界面的可视化验证
+- 未做外部 C++ 界面的真实鼠标操作验证
 
 ---
 
@@ -68,7 +70,7 @@
 | 功能 | 说明 | 状态 |
 |---|---|---|
 | 维度清单 | 列出原版维度、数据包维度和模组维度 | M0 已实现 |
-| 外部 JSON 配置 | 一个维度一个文件，支持外部编辑器 | M0 已实现 |
+| 外部 JSON 配置 | 单个 `runtime-dimensions.json`，支持外部编辑器 | 已实现 |
 | 数据包生成 | 配置编译成世界数据包，重启后加载新维度 | M0 已实现 |
 | 逐维度生成器 | noise、flat、debug，指定生物群系源和噪声设置 | 规划 |
 | 逐维度维度类型 | 天空、光照、高度、传送坐标比例、环境属性 | 规划 |
@@ -77,8 +79,8 @@
 | 逐维度游戏模式 | 进入时继承、给默认值或强制设置 | 规划 |
 | 逐维度游戏规则 | 配置驱动，Mixin 接管 `ServerLevel#getGameRules` | M1 已实现，无 GUI |
 | 逐维度难度 | 单独分支，先做逻辑难度，再做原版难度重定向 | 规划 |
-| 逐维度结构生成开关 | `worldgen.json` 控制，Mixin 拦截结构起点生成 | 已实现，界面未可视化验证 |
-| 世界创建逐维度界面 | 世界创建界面打开逐维度结构开关 | 已实现第一版，只含结构开关 |
+| 逐维度结构生成开关 | `runtime-dimensions.json` 每项 `structures`，Mixin 拦截结构起点生成 | 已实现 |
+| 世界创建逐维度界面 | 外部 C++ 界面读写单文件，可新建维度 | 已实现，真实操作未验证 |
 | 内容策略 | 模组级默认加单条目覆盖，单条目优先，未知内容默认拒绝并记录 | M1 部分实现 |
 | 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和领取 | M1 已实现，待验证 |
 | 内容审计 | 每 20 tick 扫描玩家周围 8 个已加载区块，容器和物品处理器都查 | M1 已实现，待验证 |
@@ -159,245 +161,102 @@ NeoForge 的注册表是全局的。方块、物品、实体、生物群系、�
 
 ## 新建世界
 
-当前做的是第一版：
+当前流程是单文件：
 
-- 单人游戏：世界创建界面点 `自定义类型` 打开 `逐维度结构生成` 界面，按维度开关结构生成。
-- 专用服务器：直接编辑 `config/dimension-management/worldgen.json`。
+1. 先把服务器启动一次，让 mod 生成 `config/dimension-management/runtime-dimensions.json`。
+2. 把文件拿到外部 C++ 界面里打开，逐维度改开关、生成器、维度类型、种子和规则。
+3. 把文件放回服务端同一个位置。
+4. 重启服务器，mod 读取单文件并生成数据包。
 
 需要提前知道的边界：
 
-- 这一版只做结构开关和维度信息展示，生成器、维度类型、种子仍然走原版界面或维度 JSON。
+- 单文件取代原来的 `dimensions/**/*.json` 和 `worldgen.json`，旧文件只在第一次启动时用来迁移。
+- `server` 段是服务端环境，重启时 mod 会刷新它，UI 改的 `dimensions` 会保留。
 - 结构开关只拦新结构起点，已经生成的结构不会删除。
-- 世界创建界面只挂在原版的 normal、large_biomes 和 amplified 预设上，其他预设没有入口。
+- 每次重启都会按单文件重写已生成维度，改高度、类型或生成器会影响旧世界，必须先备份。
 - 游戏模式本质是玩家状态，逐维度做“进入时应用”或“首次进入给默认值”。
-- 难度和游戏规则单独开分支做，JSON 配置加 GUI。难点是重定向原版全局读取，不是界面本身。
-- 结构开关会在世界第一次启动时冻结到世界目录，之后改全局 `worldgen.json` 不影响旧世界。
-- 当前没有 worldgen profile 冻结。每次启动会重写已生成维度，改高度、类型或生成器会影响旧世界，必须先备份。
 
 ## 配置文件
 
-计划目录：
+只有一个文件：
 
 ```text
-config/dimension-management/
-  config.json
-  schema.json
-  _defaults.json
-  dimensions/
-    minecraft/
-      overworld.json
-      the_nether.json
-      the_end.json
-    dimensionmanagement/
-      sky_realm.json
+config/dimension-management/runtime-dimensions.json
 ```
 
-每个维度一个文件，文件名对应维度 ID。比如 `dimensionmanagement:sky_realm` 放在：
+首次启动时，mod 会读取旧的 `dimensions/**/*.json`、`_defaults.json` 和 `worldgen.json`，导出这个文件。之后只读单文件，旧文件不再生效。
 
-```text
-config/dimension-management/dimensions/dimensionmanagement/sky_realm.json
-```
-
-最小示例：
+结构：
 
 ```json
 {
-  "$schema": "../../schema.json",
-  "schema_version": 1,
-  "id": "dimensionmanagement:sky_realm",
-  "display_name": "Sky Realm",
-  "enabled": true,
-  "source": "managed",
-  "override": false,
-
-  "dimension_type": {
-    "mode": "existing",
-    "id": "minecraft:overworld"
+  "schema_version": 2,
+  "generated_by": "dimensionmanagement",
+  "generated_at": "2026-12-05T00:00:00Z",
+  "server": {
+    "minecraft_version": "26.1.2",
+    "neoforge_version": "26.1.2.130",
+    "mods": [ { "id": "minecraft", "name": "Minecraft", "version": "26.1.2" } ],
+    "dimension_types": [ "minecraft:overworld" ],
+    "noise_settings": [ "minecraft:overworld" ],
+    "biome_presets": [ "minecraft:overworld" ],
+    "world_presets": [ "minecraft:normal" ],
+    "existing_dimensions": [
+      { "id": "minecraft:overworld", "dimension_type": "minecraft:overworld", "loaded": true }
+    ]
   },
-
-  "generator": {
-    "type": "minecraft:noise",
-    "settings": "minecraft:overworld",
-    "biome_source": {
-      "type": "minecraft:multi_noise",
-      "preset": "minecraft:overworld"
+  "defaults": {
+    "content": { "default": "deny", "unknown": "deny_and_log" }
+  },
+  "dimensions": [
+    {
+      "id": "dimensionmanagement:sky_realm",
+      "enabled": true,
+      "source": "managed",
+      "override": false,
+      "structures": false,
+      "dimension_type": { "mode": "existing", "id": "minecraft:overworld" },
+      "generator": {
+        "type": "minecraft:noise",
+        "settings": "minecraft:overworld",
+        "biome_source": { "type": "minecraft:multi_noise", "preset": "minecraft:overworld" }
+      },
+      "seed": null,
+      "rules": {},
+      "content": { "default": "deny" },
+      "isolation": {},
+      "travel": {}
+    },
+    {
+      "id": "minecraft:overworld",
+      "source": "existing",
+      "structures": true
     }
-  },
-
-  "seed": null,
-
-  "rules": {
-    "gamemode": {
-      "mode": "forced",
-      "value": "adventure"
-    },
-    "difficulty": "inherit",
-    "spawn": {
-      "monsters": true,
-      "animals": true,
-      "patrols": false,
-      "phantoms": false,
-      "wandering_trader": false
-    },
-    "gamerules": {
-      "keep_inventory": true,
-      "advance_time": true
-    }
-  },
-
-  "content": {
-    "default": "deny",
-    "unknown": "deny_and_log",
-    "mods": {
-      "create": "allow",
-      "somemod": "deny",
-      "minecraft": "allow"
-    },
-    "blocks": {
-      "allow": [],
-      "deny": ["create:mechanical_press"]
-    },
-    "items": {
-      "allow": ["somemod:special_item"],
-      "deny": []
-    },
-    "entities": {
-      "allow": [],
-      "deny": []
-    },
-    "recipes": {
-      "allow": [],
-      "deny": []
-    },
-    "structures": {
-      "allow": [],
-      "deny": ["minecraft:village_*"]
-    },
-    "loot": {
-      "allow": [],
-      "deny": []
-    },
-    "features": {
-      "allow": [],
-      "deny": []
-    }
-  },
-
-  "isolation": {
-    "player_state": "per_dimension",
-    "inventory": "per_dimension",
-    "hotbar": "per_dimension",
-    "offhand": "per_dimension",
-    "armor": "per_dimension",
-    "xp": "per_dimension",
-    "health": "per_dimension",
-    "hunger": "per_dimension",
-    "effects": "per_dimension",
-    "curios": "per_dimension",
-    "ender_chest": "per_dimension",
-    "advancements": "shared",
-    "statistics": "shared",
-    "scoreboard": "global",
-    "saved_data": "per_dimension"
-  },
-
-  "travel": {
-    "allow_incoming": true,
-    "allow_outgoing": true,
-    "waystones": true,
-    "portals": {
-      "nether": false,
-      "end": false
-    },
-    "commands": true
-  }
+  ]
 }
 ```
 
-匹配规则：
+字段：
 
-1. 同一个条目同时命中 `allow` 和 `deny` 时 `deny` 优先。
-2. 单条目 `allow` 和 `deny` 优先于 `mods` 的模组级规则。
-3. `mods` 按命名空间匹配整个模组。
-4. 最后落到 `default` 默认规则，默认 `deny`。
-5. 配置里写错的未知注册表 ID 在加载时报错。
-6. 运行时遇到无法解析的物品或命名空间，按 `unknown` 处理：拒绝并记录，不删除原始 NBT。
-
-例子里的含义：
-
-- `create` 整个模组允许，但 `create:mechanical_press` 单条目拒绝。
-- `somemod` 整个模组拒绝，但 `somemod:special_item` 单条目允许。
-- 没写到的模组和条目默认拒绝并记录。
-- 通配符先只支持 `namespace:*` 和 `*`。
-- 标签用 `#namespace:tag`。
-
-### M0.2 数据包生成
-
-`/dm build` 和服务器启动会把启用的 `source=managed` 维度写到：
-
-```text
-<world>/datapacks/dimensionmanagement/
-  pack.mcmeta
-  data/dimensionmanagement/dimension/sky_realm.json
-  data/dimensionmanagement/dimension_type/sky_realm.json
-```
-
-`dimension_type` 当前支持三种写法：
-
-```json
-"dimension_type": {
-  "mode": "existing",
-  "id": "minecraft:overworld"
-}
-```
-
-```json
-"dimension_type": {
-  "mode": "preset",
-  "preset": "minecraft:overworld",
-  "overrides": {
-    "has_skylight": false,
-    "attributes": {
-      "minecraft:visual/sky_color": "#78a7ff"
-    }
-  }
-}
-```
-
-```json
-"dimension_type": {
-  "mode": "raw",
-  "raw": {
-    "has_skylight": true,
-    "has_ceiling": false
-  }
-}
-```
-
-`preset` 会从服务器注册表读取维度类型，编码成 JSON 后递归合并 `overrides`。生成新维度后要重启服务器，第一次加载前数据包必须已经在世界目录里。
+- `server` 由 mod 在每次启动时刷新，UI 只读。
+- `server.dimension_types`、`noise_settings`、`biome_presets`、`world_presets` 给 UI 下拉选择用。
+- `defaults.content` 给 UI 新建维度时复制。
+- `source=managed` 时 mod 生成 `dimension` 数据包；`source=existing` 时只挂规则、内容和结构开关，不生成维度。
+- `structures` 控制该维度是否生成新结构。
+- `seed` 是字符串或 `null`。
+- `dimension_type` 支持 `mode=existing` + `id`、`mode=preset` + `preset`、`mode=raw` + `raw`。
+- `generator` 直接使用原版 `ChunkGenerator` JSON。
+- `content` 空对象按 `deny` 处理；`existing` 维度不写 `content` 时默认允许，避免锁死原版维度。
 
 ### 逐维度结构生成
 
-结构开关和维度生成配置分开，放在 `config/dimension-management/worldgen.json`：
+每个维度自己的 `structures` 决定是否生成新结构。只挡新结构起点，不删除已经生成的结构。关闭后 `/locate structure` 找不到新结构是正常现象。
 
-```json
-{
-  "schema_version": 1,
-  "dimensions": {
-    "minecraft:overworld": { "structures": true },
-    "dimensionmanagement:sky_realm": { "structures": false }
-  }
-}
-```
+### 旧配置迁移
 
-规则：
-
-- 没写的维度默认生成结构。
-- 只影响新的结构起点，不删除已经生成的结构。
-- 世界第一次启动时会把全局文件复制到 `<world>/dimension-management/worldgen.json`，之后只认世界目录里的这份。
-- 想改已有世界的结构开关，编辑世界目录里的文件，再重启。
-- 关闭结构后，`/locate structure` 在这类维度里找不到新结构是正常现象。
-
+- 旧 `dimensions/**/*.json` 和 `worldgen.json` 只在第一次生成单文件时读取。
+- 迁移完成后旧文件可以手动删除，mod 不再读它们。
+- `/dm export` 刷新 `server` 段并保留 `dimensions`。
 ## 命令
 
 命令名还没定，先按 `/dm` 设计：
@@ -409,6 +268,7 @@ config/dimension-management/dimensions/dimensionmanagement/sky_realm.json
 | `/dm build` | 把启用维度编译成世界数据包，重启后生效 |
 | `/dm reload` | 重载策略和规则，不重载世界生成 |
 | `/dm dump` | 输出解析后的配置和生成的数据包 |
+| `/dm export` | 刷新单文件里的服务端环境，保留 dimensions |
 | `/dm audit` | 输出兼容性和内容审计报告 |
 | `/dm tp <dimension>` | 传送到指定维度 |
 | `/dm quarantine list` | 查看自己的暂存条目 |
@@ -418,7 +278,7 @@ config/dimension-management/dimensions/dimensionmanagement/sky_realm.json
 | `/dm quarantine destroy <id>` | 销毁暂存条目 |
 | `/dm safe-mode` | 关闭策略和 mixin，只保留维度注册 |
 
-当前已实现 `/dm list`、`/dm validate`、`/dm build`、`/dm dump` 和 `/dm quarantine list|listall|return|claim|destroy`。`/dm reload`、`/dm tp`、`/dm audit`、`/dm safe-mode` 还是规划。
+当前已实现 `/dm list`、`/dm validate`、`/dm build`、`/dm dump`、`/dm export` 和 `/dm quarantine list|listall|return|claim|destroy`。`/dm reload`、`/dm tp`、`/dm audit`、`/dm safe-mode` 还是规划。
 
 改世界生成、维度类型、种子后，通常需要重启或新建世界。不要指望 `/dm reload` 原地换地形。
 
@@ -502,7 +362,7 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 |---|---|---|
 | M0 技术验证 | 项目骨架、配置读取、维度清单、`/dm` 命令、数据包生成、构建和测试 | 进行中，传送和服务器加载验证未做 |
 | M1 Alpha | 逐维度生成器、种子、刷怪、游戏模式、内容策略、隔离仓库、审计、清理、世界生成过滤 | 进行中，审计、末影箱、Curios、FTB 和命令已做 |
-| M2 Beta | 玩家状态首版、逐维度难度和游戏规则分支、模组维度覆盖、世界创建界面 | 世界创建界面第一版已做，只含结构开关 |
+| M2 Beta | 玩家状态首版、逐维度难度和游戏规则分支、模组维度覆盖、外部配置界面 | 单文件配置和外部 C++ 界面已做 |
 | 后续 | 运行时增删维度、客户端兼容、更多模组适配 | 未开始 |
 
 ---
@@ -515,7 +375,7 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 |---|---|
 | 维度注册 | 标准数据包 `dimension_type`、`dimension`、`world_preset` |
 | 运行时维度 | Infiniverse 26.1.0.1，MIT，`InfiniverseAPI` |
-| 世界创建 | `WorldDimensions` + 自定义 `PresetEditor` + `RegisterPresetEditorsEvent` |
+| 外部界面 | `ui` 分支的 Win32 C++ 编辑器，读写 `runtime-dimensions.json` |
 | 内容策略 | 白名单加单条目覆盖，NeoForge 事件加必要 mixin，不碰注册表删除 |
 | 隔离仓库 | 服务器级独立 `SavedData`，按玩家、来源维度和时间记录 |
 | 内容审计 | 事件触发加定期分批，区块节调色板跳过，每 tick 预算 |
@@ -530,8 +390,8 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 
 - 官方 NeoForge 26.1.2 ModDevGradle 骨架。
 - 模组 ID `dimensionmanagement`，主包 `com.wuyulbw.dimensionmanagement`。
-- 外部配置目录 `config/dimension-management/`，缺省自动创建 `config.json`、`_defaults.json` 和 `dimensions/`。
-- 配置加载器按 `dimensions/<namespace>/<path>.json` 读取，校验文件路径和 `id` 一致。
+- 运行时配置 `config/dimension-management/runtime-dimensions.json`，单文件包含服务端环境、默认值、维度配置和结构开关。
+- 首次启动从旧的 `dimensions/**/*.json` 和 `worldgen.json` 迁移，之后只读单文件。
 - `ContentPolicy` 已支持模组级允许或拒绝、单条目覆盖、未知命名空间拒绝和 deny 优先。
 - `DimensionCatalog` 从 `Registries.LEVEL_STEM` 和 `server.levelKeys()` 生成维度清单。
 - `DatapackGenerator` 把启用的 `source=managed` 维度编译成 `<world>/datapacks/dimensionmanagement/`。
@@ -539,9 +399,9 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 支持 `neoforge:seed_override`。
 - 启动时自动生成数据包，`/dm build` 可以手动重建。
 - `/dm list`、`/dm validate`、`/dm build`、`/dm dump` 已实现。
-- 逐维度结构生成开关：`worldgen.json` 加 `ChunkGenerator#createStructures` Mixin。
-- 世界创建第一版：normal、large_biomes、amplified 预设的逐维度结构开关界面。
-- JUnit 测试覆盖配置解析、内容策略判定、数据包生成、preset 合并和 worldgen 开关读写。
+- 逐维度结构生成开关：单文件每项 `structures` 加 `ChunkGenerator#createStructures` Mixin。
+- 外部 C++ 界面在 `ui` 分支，读写单文件，可以新建和删除维度。
+- JUnit 测试覆盖运行时单文件解析、内容策略判定、数据包生成、preset 合并和旧配置迁移。
 - GitHub Actions 构建工作流已添加。
 
 ## M1 内容拦截、审计和兼容层已落地
@@ -603,15 +463,15 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 客户端难度显示仍可能是全局值。
 - 玩家切维度状态切换没有用真实客户端验证。
 - Curios 崩溃窗口仍依赖自动保存周期。
-- 世界创建界面只覆盖 normal、large_biomes 和 amplified 预设，其他预设没有入口。
-- 世界创建界面没有真实客户端可视化验证，只保证编译和服务器加载。
+- 单文件里的 `server` 段每次启动都会被 mod 刷新，UI 对 `server` 的改动不会保留。
+- 单文件损坏时进安全模式，不覆盖原文件；需要手动修或删除后重新迁移。
 - 结构开关只拦 `ChunkGenerator#createStructures`，不删除已有结构，也不拦模组绕过原版结构入口直接写的结构。
-- 结构开关在第一次启动时冻结到世界目录，改全局 `worldgen.json` 不会回头影响旧世界。
+- 外部 C++ 界面只保证编译、单测和启动，未做真实鼠标操作验证。
 
 仍未完成：
 
 - 内容拦截、审计、玩家切维度状态、末影箱、Curios、FTB 和 Waystones 传送的游戏内验证。
-- 世界创建 GUI。
+- 外部 C++ 界面的真实交互验证。
 
 ## 26.1.2 关键变化
 
@@ -634,8 +494,12 @@ src/main/java/.../dimensionmanagement/
     ConfigPaths.java
     ConfigService.java
     ContentPolicy.java
+    ContentPolicyJson.java
     DimensionConfig.java
     DimensionConfigLoader.java
+    RuntimeProfileLoader.java
+    RuntimeProfileWriter.java
+    ServerEnvironment.java
   datapack/
     DatapackGenerator.java
     DatapackService.java
@@ -648,6 +512,7 @@ src/main/java/.../dimensionmanagement/
     InventorySanitizer.java
   runtime/
     InfiniverseAdapter.java
+    RuntimeProfileService.java
   teleport/
     TeleportService.java
     WaystonesCompat.java
@@ -665,13 +530,6 @@ src/main/java/.../dimensionmanagement/
     CuriosCompat.java
   compat/
     FtbQuestsCompat.java
-  worldgen/
-    WorldgenOverrides.java
-    WorldgenService.java
-  client/
-    DimensionManagementClient.java
-    DimensionPresetEditor.java
-    DimensionWorldgenScreen.java
   command/
     DmCommand.java
   mixin/

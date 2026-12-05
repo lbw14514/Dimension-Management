@@ -11,6 +11,10 @@ public final class ConfigPaths {
         return FMLPaths.CONFIGDIR.get().resolve("dimension-management");
     }
 
+    public static Path runtimeProfileFile(Path configDir) {
+        return configDir.resolve("runtime-dimensions.json");
+    }
+
     public static Path dimensionsDir(Path configDir) {
         return configDir.resolve("dimensions");
     }

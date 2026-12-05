@@ -10,18 +10,12 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 import net.minecraft.resources.Identifier;
 
 public final class DimensionConfigLoader {
-    private static final List<String> CATEGORIES = List.of(
-            "blocks", "items", "entities", "recipes", "structures", "loot", "features", "biomes"
-    );
-
     private static final String DEFAULT_CONFIG = """
             {
               "schema_version": 1,
@@ -158,137 +152,14 @@ public final class DimensionConfigLoader {
         if (contentElement != null && content == null) {
             errors.add(file + ": content 必须是 JSON 对象");
         }
-        if (content == null) {
-            JsonElement defaultsContent = defaults.get("content");
-            content = objectOrNull(defaultsContent);
-            if (defaultsContent != null && content == null) {
-                errors.add(ConfigPaths.defaultsFile(configDir) + ": content 必须是 JSON 对象");
-            }
-        }
-        if (content == null) {
-            content = new JsonObject();
+
+        JsonElement defaultsContentElement = defaults.get("content");
+        JsonObject defaultsContent = objectOrNull(defaultsContentElement);
+        if (defaultsContentElement != null && defaultsContent == null) {
+            errors.add(ConfigPaths.defaultsFile(configDir) + ": content 必须是 JSON 对象");
         }
 
-        ContentPolicy.Rule defaultRule = parseRule(content.get("default"), ContentPolicy.Rule.DENY, file, "default", errors);
-        ContentPolicy.Rule unknownRule = null;
-        boolean logUnknown = true;
-        JsonElement unknownElement = content.get("unknown");
-        if (unknownElement != null) {
-            if (!isString(unknownElement)) {
-                errors.add(file + ": content.unknown 必须是字符串");
-            } else {
-                String value = unknownElement.getAsString();
-                switch (value) {
-                    case "allow" -> {
-                        unknownRule = ContentPolicy.Rule.ALLOW;
-                        logUnknown = false;
-                    }
-                    case "deny" -> {
-                        unknownRule = ContentPolicy.Rule.DENY;
-                        logUnknown = false;
-                    }
-                    case "deny_and_log" -> {
-                        unknownRule = ContentPolicy.Rule.DENY;
-                        logUnknown = true;
-                    }
-                    default -> errors.add(file + ": content.unknown 只能是 allow、deny 或 deny_and_log");
-                }
-            }
-        }
-
-        Map<String, ContentPolicy.Rule> mods = new LinkedHashMap<>();
-        JsonElement modsElement = content.get("mods");
-        JsonObject modsObject = objectOrNull(modsElement);
-        if (modsElement != null && modsObject == null) {
-            errors.add(file + ": content.mods 必须是 JSON 对象");
-        }
-        if (modsObject != null) {
-            for (String namespace : modsObject.keySet()) {
-                ContentPolicy.Rule rule = parseRule(modsObject.get(namespace), null, file, "mods." + namespace, errors);
-                if (rule != null) {
-                    mods.put(namespace, rule);
-                }
-            }
-        }
-
-        Map<String, ContentPolicy.CategoryPolicy> categories = new LinkedHashMap<>();
-        for (String category : CATEGORIES) {
-            JsonElement categoryElement = content.get(category);
-            JsonObject categoryObject = objectOrNull(categoryElement);
-            if (categoryElement != null && categoryObject == null) {
-                errors.add(file + ": content." + category + " 必须是 JSON 对象");
-                continue;
-            }
-            if (categoryObject == null) {
-                continue;
-            }
-            Set<String> allow = readStringSet(categoryObject, "allow", file, category, errors);
-            Set<String> deny = readStringSet(categoryObject, "deny", file, category, errors);
-            if (!allow.isEmpty() || !deny.isEmpty()) {
-                categories.put(category, new ContentPolicy.CategoryPolicy(Set.copyOf(allow), Set.copyOf(deny)));
-            }
-        }
-
-        return new ContentPolicy(defaultRule, unknownRule, logUnknown, Map.copyOf(mods), Map.copyOf(categories));
-    }
-
-    private ContentPolicy.Rule parseRule(
-            JsonElement element,
-            ContentPolicy.Rule fallback,
-            Path file,
-            String field,
-            List<String> errors
-    ) {
-        if (element == null) {
-            return fallback;
-        }
-        if (!isString(element)) {
-            errors.add(file + ": content." + field + " 必须是字符串");
-            return fallback;
-        }
-        ContentPolicy.Rule rule = ContentPolicy.Rule.parse(element.getAsString());
-        if (rule == null) {
-            errors.add(file + ": content." + field + " 只能是 allow 或 deny");
-            return fallback;
-        }
-        return rule;
-    }
-
-    private Set<String> readStringSet(JsonObject object, String key, Path file, String category, List<String> errors) {
-        JsonElement element = object.get(key);
-        if (element == null) {
-            return Set.of();
-        }
-        if (!element.isJsonArray()) {
-            errors.add(file + ": content." + category + "." + key + " 必须是数组");
-            return Set.of();
-        }
-        Set<String> values = new LinkedHashSet<>();
-        for (JsonElement entry : element.getAsJsonArray()) {
-            if (!isString(entry)) {
-                errors.add(file + ": content." + category + "." + key + " 只能包含字符串");
-                continue;
-            }
-            String value = entry.getAsString();
-            // 坑：只校验语法，不校验注册表存在性；写错路径仍不会匹配。
-            if (!isValidContentId(value)) {
-                errors.add(file + ": content." + category + "." + key + " 非法 ID " + value);
-                continue;
-            }
-            values.add(value);
-        }
-        return values;
-    }
-
-    private boolean isValidContentId(String value) {
-        if (value.startsWith("#")) {
-            return Identifier.tryParse(value.substring(1)) != null;
-        }
-        if (value.endsWith(":*")) {
-            String namespace = value.substring(0, value.length() - 2);
-            return Identifier.tryParse(namespace + ":x") != null;
-        }
-        return Identifier.tryParse(value) != null;
+        return ContentPolicyJson.read(content, defaultsContent, file, "", errors);
     }
 
     private JsonObject readObject(Path file, List<String> errors) {

@@ -61,4 +61,8 @@ public record ContentPolicy(
     public static ContentPolicy denyAll() {
         return new ContentPolicy(Rule.DENY, Rule.DENY, true, Map.of(), Map.of());
     }
+
+    public static ContentPolicy allowAll() {
+        return new ContentPolicy(Rule.ALLOW, null, true, Map.of(), Map.of());
+    }
 }

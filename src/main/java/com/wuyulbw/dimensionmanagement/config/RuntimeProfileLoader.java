@@ -1,0 +1,208 @@
+package com.wuyulbw.dimensionmanagement.config;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.resources.Identifier;
+
+public final class RuntimeProfileLoader {
+    public static final int SCHEMA_VERSION = 2;
+    public static final String FILE_NAME = "runtime-dimensions.json";
+
+    private RuntimeProfileLoader() {
+    }
+
+    public static DimensionConfigLoader.LoadResult load(Path profileFile) {
+        Path normalized = profileFile.toAbsolutePath().normalize();
+        Path configDir = normalized.getParent();
+        List<String> errors = new ArrayList<>();
+        Map<Identifier, DimensionConfig> dimensions = new LinkedHashMap<>();
+
+        if (!Files.isRegularFile(normalized)) {
+            errors.add("运行时配置不存在: " + normalized);
+            return new DimensionConfigLoader.LoadResult(configDir, Map.of(), List.copyOf(errors));
+        }
+
+        try {
+            JsonElement rootElement = JsonParser.parseString(Files.readString(normalized, StandardCharsets.UTF_8));
+            if (!rootElement.isJsonObject()) {
+                errors.add(normalized + ": 根节点必须是 JSON 对象");
+                return new DimensionConfigLoader.LoadResult(configDir, Map.of(), List.copyOf(errors));
+            }
+            JsonObject root = rootElement.getAsJsonObject();
+
+            JsonElement version = root.get("schema_version");
+            if (version == null
+                    || !version.isJsonPrimitive()
+                    || !version.getAsJsonPrimitive().isNumber()
+                    || version.getAsInt() != SCHEMA_VERSION) {
+                errors.add(normalized + ": schema_version 必须是 " + SCHEMA_VERSION);
+            }
+
+            JsonElement dimensionsElement = root.get("dimensions");
+            if (dimensionsElement == null || !dimensionsElement.isJsonArray()) {
+                errors.add(normalized + ": dimensions 必须是数组");
+                return new DimensionConfigLoader.LoadResult(configDir, Map.copyOf(dimensions), List.copyOf(errors));
+            }
+
+            int index = 0;
+            for (JsonElement element : dimensionsElement.getAsJsonArray()) {
+                loadDimension(element, index++, normalized, dimensions, errors);
+            }
+        } catch (Exception exception) {
+            errors.add("读取运行时配置失败: " + exception.getMessage());
+        }
+
+        return new DimensionConfigLoader.LoadResult(configDir, Map.copyOf(dimensions), List.copyOf(errors));
+    }
+
+    private static void loadDimension(
+            JsonElement element,
+            int index,
+            Path profileFile,
+            Map<Identifier, DimensionConfig> dimensions,
+            List<String> errors
+    ) {
+        if (!element.isJsonObject()) {
+            errors.add(label(index, null) + ": 必须是 JSON 对象");
+            return;
+        }
+        JsonObject json = element.getAsJsonObject();
+
+        JsonElement idElement = json.get("id");
+        if (idElement == null || !idElement.isJsonPrimitive() || !idElement.getAsJsonPrimitive().isString()) {
+            errors.add(label(index, null) + ": 缺少字符串字段 id");
+            return;
+        }
+        String idText = idElement.getAsString();
+        Identifier id;
+        try {
+            id = Identifier.parse(idText);
+        } catch (RuntimeException exception) {
+            errors.add(label(index, idText) + ": 非法维度 ID");
+            return;
+        }
+        if (dimensions.containsKey(id)) {
+            errors.add(label(index, idText) + ": 重复维度");
+            return;
+        }
+
+        boolean enabled = readBoolean(json, "enabled", true, label(index, idText), errors);
+        String source = readString(json, "source", "managed");
+        boolean override = readBoolean(json, "override", false, label(index, idText), errors);
+        boolean structures = readBoolean(json, "structures", true, label(index, idText), errors);
+        JsonObject dimensionType = readObject(json, "dimension_type", label(index, idText), errors);
+        JsonObject generator = readObject(json, "generator", label(index, idText), errors);
+        JsonObject rules = readObject(json, "rules", label(index, idText), errors);
+        JsonObject isolation = readObject(json, "isolation", label(index, idText), errors);
+        JsonObject travel = readObject(json, "travel", label(index, idText), errors);
+        String seed = readSeed(json, label(index, idText), errors);
+        ContentPolicy content = readContent(
+                json,
+                source,
+                label(index, idText),
+                profileFile,
+                errors
+        );
+
+        dimensions.put(id, new DimensionConfig(
+                id,
+                enabled,
+                source,
+                override,
+                structures,
+                dimensionType,
+                generator,
+                seed,
+                rules,
+                content,
+                isolation,
+                travel,
+                profileFile
+        ));
+    }
+
+    private static boolean readBoolean(
+            JsonObject json,
+            String key,
+            boolean fallback,
+            String label,
+            List<String> errors
+    ) {
+        JsonElement element = json.get(key);
+        if (element == null) {
+            return fallback;
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isBoolean()) {
+            errors.add(label + ": " + key + " 必须是布尔值");
+            return fallback;
+        }
+        return element.getAsBoolean();
+    }
+
+    private static String readString(JsonObject json, String key, String fallback) {
+        JsonElement element = json.get(key);
+        return element != null
+                && element.isJsonPrimitive()
+                && element.getAsJsonPrimitive().isString()
+                ? element.getAsString()
+                : fallback;
+    }
+
+    private static JsonObject readObject(JsonObject json, String key, String label, List<String> errors) {
+        JsonElement element = json.get(key);
+        if (element == null) {
+            return new JsonObject();
+        }
+        if (!element.isJsonObject()) {
+            errors.add(label + ": " + key + " 必须是 JSON 对象");
+            return new JsonObject();
+        }
+        return element.getAsJsonObject();
+    }
+
+    private static String readSeed(JsonObject json, String label, List<String> errors) {
+        JsonElement element = json.get("seed");
+        if (element == null || element.isJsonNull()) {
+            return null;
+        }
+        if (element.isJsonPrimitive()
+                && (element.getAsJsonPrimitive().isString() || element.getAsJsonPrimitive().isNumber())) {
+            return element.getAsString();
+        }
+        errors.add(label + ": seed 必须是字符串、数字或 null");
+        return null;
+    }
+
+    private static ContentPolicy readContent(
+            JsonObject json,
+            String source,
+            String label,
+            Path profileFile,
+            List<String> errors
+    ) {
+        JsonElement element = json.get("content");
+        if (element == null) {
+            // existing 维度不写内容策略时保持原样，不要把原版世界全锁掉
+            return "existing".equals(source) ? ContentPolicy.allowAll() : ContentPolicy.denyAll();
+        }
+        if (!element.isJsonObject()) {
+            errors.add(label + ": content 必须是 JSON 对象");
+            return "existing".equals(source) ? ContentPolicy.allowAll() : ContentPolicy.denyAll();
+        }
+        return ContentPolicyJson.read(element.getAsJsonObject(), null, profileFile, label, errors);
+    }
+
+    private static String label(int index, String id) {
+        return id == null
+                ? "dimensions[" + index + "]"
+                : "dimensions[" + index + "] (" + id + ")";
+    }
+}

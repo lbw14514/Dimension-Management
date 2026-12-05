@@ -28,13 +28,15 @@ public final class DimensionRulesService {
         Map<Identifier, Difficulty> newDifficulties = new HashMap<>();
 
         for (DimensionConfig config : result.dimensions().values()) {
-            GameRules dimensionRules = server.getGameRules().copy(server.getWorldData().enabledFeatures());
             JsonObject ruleConfig = config.rules();
             JsonElement gameRulesElement = ruleConfig.get("gamerules");
-            if (gameRulesElement != null && gameRulesElement.isJsonObject()) {
+            if (gameRulesElement != null
+                    && gameRulesElement.isJsonObject()
+                    && gameRulesElement.getAsJsonObject().size() > 0) {
+                GameRules dimensionRules = server.getGameRules().copy(server.getWorldData().enabledFeatures());
                 applyGameRules(dimensionRules, gameRulesElement.getAsJsonObject(), config.id());
+                newRules.put(config.id(), dimensionRules);
             }
-            newRules.put(config.id(), dimensionRules);
 
             JsonElement difficultyElement = ruleConfig.get("difficulty");
             if (difficultyElement != null && difficultyElement.isJsonPrimitive()

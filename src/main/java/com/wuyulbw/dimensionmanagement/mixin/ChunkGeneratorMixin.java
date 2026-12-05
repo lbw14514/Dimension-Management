@@ -1,6 +1,6 @@
 package com.wuyulbw.dimensionmanagement.mixin;
 
-import com.wuyulbw.dimensionmanagement.worldgen.WorldgenService;
+import com.wuyulbw.dimensionmanagement.runtime.RuntimeProfileService;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
@@ -26,7 +26,7 @@ public abstract class ChunkGeneratorMixin {
             ResourceKey<Level> level,
             CallbackInfo callback
     ) {
-        if (!WorldgenService.structuresEnabled(level.identifier())) {
+        if (!RuntimeProfileService.structuresEnabled(level.identifier())) {
             // 只挡新结构起点，已有结构照常保留
             callback.cancel();
         }
