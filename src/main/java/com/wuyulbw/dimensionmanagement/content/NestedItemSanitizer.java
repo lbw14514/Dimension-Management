@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.component.BundleContents;
@@ -110,7 +111,33 @@ public final class NestedItemSanitizer {
         if (handler != null) {
             removed += sanitizeHandler(level, handler, policy, store, reason);
         }
+        var automationHandler = entity.getCapability(Capabilities.Item.ENTITY_AUTOMATION, null);
+        if (automationHandler != null) {
+            removed += sanitizeHandler(level, automationHandler, policy, store, reason);
+        }
         return removed;
+    }
+
+    public static int sanitizeItemEntity(
+            ServerLevel level,
+            ItemEntity entity,
+            ContentPolicyService policy,
+            QuarantineStore store,
+            String reason
+    ) {
+        ItemStack stack = entity.getItem();
+        if (stack.isEmpty()) {
+            return 0;
+        }
+        Result result = sanitizeStack(level, null, stack, policy, store, reason, false, MAX_DEPTH);
+        if (result.stack().isEmpty()) {
+            entity.discard();
+            return result.removed();
+        }
+        if (!ItemStack.matches(result.stack(), stack)) {
+            entity.setItem(result.stack());
+        }
+        return result.removed();
     }
 
     public static int sanitizeHandler(

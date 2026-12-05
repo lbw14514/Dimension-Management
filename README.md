@@ -45,6 +45,9 @@
 - 全局下雨后 `/dm weather` 显示主世界 raining=true，`sky_test` raining=false
 - `spawn_patrols=false`、`spawn_phantoms=false`、`spawn_wandering_traders=true`、`spawn_monsters=false`、`keep_inventory=true` 生效
 - 主动清理删除显式拒绝的钻石块，保留未显式拒绝的石头，箱子里的物品进入系统暂存区
+- 自动入仓写入 `quarantine/store.nbt` sidecar 和 `audit/quarantine.log` 的 `auto_quarantine` 记录
+- 实测自动入仓 1 个钻石块，`/dm quarantine listall` 能查到条目
+- 返还/领取/转移事务日志、FTB 发放前取消、ItemEntity 清理、能量/流体日志没有实机验证
 - 未知物品写入 WARN 日志并去重
 - `/dm compat` 输出 23 条兼容性条目和当前加载状态
 - `/dm quarantine menu` 空暂存区输出页头和空提示
@@ -106,7 +109,14 @@
 | 内容策略 | 模组级默认加单条目覆盖，单条目优先，全分类入口拦截 | 已实现，去重日志 |
 | 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和领取 | M1 已实现，待验证 |
 | 暂存区管理界面 | 窗口式 GUI 加聊天菜单，分页查看、返还、领取、销毁 | 已实现，GUI 未实机 |
-| 管理员审计日志 | 返还、领取、销毁写世界目录 JSONL，`/dm audit` 查看 | 已实现 |
+| 暂存区事务 | 返还/领取/转移写 WAL 和 sidecar，编码失败不覆盖旧存档 | 已实现，自动返还/入仓未覆盖 |
+| 仓库分页 | GUI 每页 8 条，可上一页/下一页 | 已实现，GUI 未实机 |
+| 管理员跨玩家转移 | `/dm quarantine transfer <id> <player>` | 已实现 |
+| 管理员审计日志 | 返还、领取、销毁、转移和自动入仓写世界目录 JSONL，`/dm audit` 查看 | 已实现 |
+| 审计日志归档 | 单文件超过 5MB 自动改名归档 | 已实现 |
+| FTB Quests 奖励 | `GrantItem` 发放前取消，不再只靠延迟清洗 | 已实现，未实机 |
+| ItemEntity 审计 | 掉落物进入审计和主动清理 | 已实现，未实机 |
+| 清理能量和流体 | 清理方块前查询能量/流体能力并写日志 | 已实现，能力未暴露则不记录 |
 | 完整兼容性清单 | `COMPATIBILITY.md` 加 `/dm compat` 动态加载状态 | 已实现 |
 | 内容审计 | 每 20 tick 扫描玩家周围 8 个已加载区块，容器、实体背包和物品处理器都查 | 已实现，嵌套容器递归 |
 | 主动清理 | 区块加载时清理显式拒绝的方块和实体，带每 tick 预算 | 已实现，方块实体 NBT 记录 |
@@ -332,10 +342,11 @@ config/dimension-management/runtime-dimensions.json
 | `/dm quarantine listall` | 查看所有暂存条目 |
 | `/dm quarantine return <id>` | 返还给原玩家，要求在线 |
 | `/dm quarantine claim <id>` | 把条目领取给自己，管理员用 |
+| `/dm quarantine transfer <id> <player>` | 把暂存条目转给另一个在线玩家 |
 | `/dm quarantine destroy <id>` | 销毁暂存条目，写审计日志 |
 | `/dm safe-mode [on|off]` | 查看、开启或关闭安全模式；安全模式下内容默认拒绝，规则/结构/时间天气/游戏模式暂停 |
 
-当前已实现 `/dm list`、`/dm validate`、`/dm build`、`/dm dump`、`/dm export`、`/dm weather`、`/dm compat`、`/dm audit`、`/dm reload`、`/dm tp`、`/dm safe-mode` 和 `/dm quarantine gui|menu|list|listall|return|claim|destroy`。
+当前已实现 `/dm list`、`/dm validate`、`/dm build`、`/dm dump`、`/dm export`、`/dm weather`、`/dm compat`、`/dm audit`、`/dm reload`、`/dm tp`、`/dm safe-mode` 和 `/dm quarantine gui|menu|list|listall|return|claim|transfer|destroy`。
 
 改世界生成、维度类型、种子后，通常需要重启或新建世界。不要指望 `/dm reload` 原地换地形。
 
@@ -536,7 +547,7 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - `time` 跟着维度类型的默认时钟走，共享同一个时钟的维度会共享时间。
 - 天气切换有 `rainLevel` 渐变，不是瞬间完全消失。
 - 主动清理只清内容策略里显式拒绝的方块和实体；未知内容仍然拦截交互和进暂存，但不清方块。
-- 主动清理默认 `remove`，只处理区块加载时已经存在的内容，不清理之后新放的内容。
+- 主动清理默认 `remove`；区块加载时清理已存在内容，新放置或新加入的显式拒绝方块和实体会被拦截。
 - 数据包在服务器启动事件里生成，新维度要重启才生效。
 - `/gamerule` 命令仍写全局规则，逐维度规则只读配置。
 - 客户端难度显示仍可能是全局值。
@@ -552,9 +563,26 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - `/dm tp` 是管理员命令，会绕过 Waystones 的 travel 方向限制。
 - 安全模式是 fail-closed：内容默认拒绝，规则、结构、时间天气、游戏模式暂停；不是“只关策略放行交互”。
 - `/dm reload` 会重新校验内容 ID 和重载规则，但不重建世界生成数据包。
-- 暂存区窗口 GUI 一次最多同步 256 条，没有分页；GUI 和点击操作未实机验证。
-- 暂存区审计日志在 `<world>/dimension-management/audit/quarantine.log`，每条同步写，没有轮转；只记录物品 ID 和数量，不记录完整组件 NBT。
-- 暂存区物品在背包和 SavedData 之间不是事务写，崩溃窗口仍可能重复或丢失物品。
+- 暂存区窗口 GUI 每页 8 条；GUI 和点击操作未实机验证。
+- 暂存区审计日志在 `<world>/dimension-management/audit/quarantine.log`，每条同步写，超过 5MB 归档；只记录物品 ID 和数量，不记录完整组件 NBT。
+- 暂存区返还/领取/转移有 WAL 和 sidecar；自动返还和自动入仓仍未做完整事务。
+- 原始 NBT 保留是保守策略：编码失败时不覆盖旧 sidecar，不静默删除；受物品 codec 限制，不能保证恢复所有未知组件。
+- FTB Quests 现在是发放前取消；没有装 FTB 做实机验证。
+- 掉落物审计和主动清理已接 ItemEntity；没有实机验证。
+- 暂存区 GUI 已分页，但真实客户端点击和跨玩家转移还没实机验证。
+- 审计日志 5MB 归档；归档文件不会自动出现在 `/dm audit` 当前页。
+- 清理只阻止显式拒绝的方块放置和实体加入；未知内容仍只记录。
+
+## 产品边界
+
+- 外部 C++ 编辑器：不是游戏内 Create World 页面，编辑的是单文件服务端配置。
+- 运行时维度创建：改单文件后重启生效，新维度需要启动两次，不是热创建。
+- 世界预设：单个维度选 `world_preset`，按同名 LevelStem 取模板，找不到用主世界模板，显式字段优先。
+- 安全模式：fail-closed，内容默认拒绝，规则/结构/时间天气/游戏模式暂停。
+- `/dm tp`：管理员命令，直接传送，会绕过 Waystones 的 travel 方向限制。
+- 客户端配方展示：服务端过滤配方查询，客户端配方书可能仍显示被拒配方。
+- 群系规则：只影响特征生成和生物生成，不改变地形，也不阻止玩家进入群系。
+- 深度兼容：Create、AE2、Refined Storage、Mekanism、Pipez、Lootr、墓碑、灵魂绑定和其他传送模组目前是能力接口加审计兜底，不是模组级深度适配；网络级存储需要对应模组 API。
 
 仍未完成：
 

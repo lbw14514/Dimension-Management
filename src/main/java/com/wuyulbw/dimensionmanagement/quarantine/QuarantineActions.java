@@ -68,6 +68,36 @@ public final class QuarantineActions {
         return new Result(true, message);
     }
 
+    public static Result transfer(
+            ServerPlayer actor,
+            String id,
+            ServerPlayer target,
+            ContentPolicyService policy
+    ) {
+        if (!hasLevel(actor, 2)) {
+            return failure("没有权限操作暂存区");
+        }
+        if (actor.getUUID().equals(target.getUUID())) {
+            return failure("不能转移给自己");
+        }
+        MinecraftServer server = actor.level().getServer();
+        if (server == null) {
+            return failure("服务器不可用");
+        }
+        QuarantineStore store = QuarantineStore.get(server);
+        QuarantineStore.Entry entry = store.find(id);
+        if (entry == null) {
+            return failure("找不到暂存条目 " + id);
+        }
+        int moved = store.giveTo(target, id, policy);
+        if (moved == 0) {
+            return failure("目标背包已满或目标维度不允许该物品");
+        }
+        String message = "已转移 " + moved + " 件物品给 " + target.getName().getString();
+        QuarantineAuditLog.log(server, actor, "transfer", entry, target.getName().getString(), moved, message);
+        return new Result(true, message);
+    }
+
     public static Result destroy(ServerPlayer actor, String id) {
         if (!hasLevel(actor, 2)) {
             return failure("没有权限操作暂存区");

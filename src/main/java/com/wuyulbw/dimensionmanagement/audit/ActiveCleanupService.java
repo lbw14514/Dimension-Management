@@ -19,6 +19,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
@@ -29,10 +30,14 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.energy.EnergyHandler;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.item.ItemUtil;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
@@ -55,9 +60,48 @@ public final class ActiveCleanupService {
     }
 
     public void register() {
+        NeoForge.EVENT_BUS.addListener(this::onBlockPlaced);
+        NeoForge.EVENT_BUS.addListener(this::onEntityJoin);
         NeoForge.EVENT_BUS.addListener(this::onChunkLoad);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
         NeoForge.EVENT_BUS.addListener(this::onServerStopped);
+    }
+
+    private void onBlockPlaced(BlockEvent.EntityPlaceEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level)
+                || !"remove".equals(cleanupMode(level))) {
+            return;
+        }
+        BlockState state = event.getPlacedBlock();
+        Identifier id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        if (id != null && policy.explicitlyDenied(
+                level,
+                id,
+                ContentPolicyService.CATEGORY_BLOCKS
+        )) {
+            event.setCanceled(true);
+            LOGGER.warn("主动清理阻止放置方块 {} @ {}", id, level.dimension().identifier());
+        }
+    }
+
+    private void onEntityJoin(EntityJoinLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level)
+                || !"remove".equals(cleanupMode(level))) {
+            return;
+        }
+        Entity entity = event.getEntity();
+        if (entity instanceof ServerPlayer) {
+            return;
+        }
+        Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        if (id != null && policy.explicitlyDenied(
+                level,
+                id,
+                ContentPolicyService.CATEGORY_ENTITIES
+        )) {
+            event.setCanceled(true);
+            LOGGER.warn("主动清理阻止实体加入 {} @ {}", id, level.dimension().identifier());
+        }
     }
 
     private void onChunkLoad(ChunkEvent.Load event) {
@@ -143,6 +187,16 @@ public final class ActiveCleanupService {
 
         for (Entity entity : entitiesInChunk(task.level, task.chunk)) {
             if (entity instanceof ServerPlayer) {
+                continue;
+            }
+            if (entity instanceof ItemEntity itemEntity) {
+                NestedItemSanitizer.sanitizeItemEntity(
+                        task.level,
+                        itemEntity,
+                        policy,
+                        store,
+                        "cleanup_item_entity"
+                );
                 continue;
             }
             Identifier type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
@@ -291,11 +345,62 @@ public final class ActiveCleanupService {
                 nbt = "NBT读取失败: " + exception.getMessage();
             }
         }
+
+        BlockState state = level.getBlockState(pos);
+        String energyText = "";
+        try {
+            EnergyHandler energy = level.getCapability(
+                    Capabilities.Energy.BLOCK,
+                    pos,
+                    state,
+                    blockEntity,
+                    null
+            );
+            if (energy != null) {
+                energyText = " energy=" + energy.getAmountAsLong() + "/" + energy.getCapacityAsLong();
+            }
+        } catch (RuntimeException exception) {
+            energyText = " energy读取失败: " + exception.getMessage();
+        }
+
+        String fluidText = "";
+        try {
+            ResourceHandler<FluidResource> fluids = level.getCapability(
+                    Capabilities.Fluid.BLOCK,
+                    pos,
+                    state,
+                    blockEntity,
+                    null
+            );
+            if (fluids != null) {
+                StringBuilder builder = new StringBuilder();
+                for (int slot = 0; slot < fluids.size(); slot++) {
+                    long amount = fluids.getAmountAsLong(slot);
+                    if (amount <= 0) {
+                        continue;
+                    }
+                    FluidResource resource = fluids.getResource(slot);
+                    Identifier fluidId = BuiltInRegistries.FLUID.getKey(resource.getFluid());
+                    if (builder.length() > 0) {
+                        builder.append(", ");
+                    }
+                    builder.append(fluidId).append('=').append(amount);
+                }
+                if (builder.length() > 0) {
+                    fluidText = " fluids=[" + builder + ']';
+                }
+            }
+        } catch (RuntimeException exception) {
+            fluidText = " fluids读取失败: " + exception.getMessage();
+        }
+
         LOGGER.warn(
-                "主动清理方块 {} @ {} {} {}",
+                "主动清理方块 {} @ {} {}{}{} {}",
                 id,
                 level.dimension().identifier(),
                 pos,
+                energyText,
+                fluidText,
                 nbt
         );
     }

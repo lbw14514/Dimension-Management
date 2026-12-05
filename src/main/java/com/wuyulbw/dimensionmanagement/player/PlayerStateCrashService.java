@@ -57,6 +57,10 @@ public final class PlayerStateCrashService {
         }
     }
 
+    public static void saveNow(ServerPlayer player) {
+        save(player, player.level().dimension().identifier());
+    }
+
     private static void save(ServerPlayer player, Identifier dimension) {
         MinecraftServer server = player.level().getServer();
         if (server == null) {

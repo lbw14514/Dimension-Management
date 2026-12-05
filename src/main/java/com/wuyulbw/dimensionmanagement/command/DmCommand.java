@@ -129,6 +129,13 @@ public final class DmCommand {
                                                 contentPolicyService,
                                                 true
                                         ))))
+                        .then(Commands.literal("transfer")
+                                .then(Commands.argument("id", StringArgumentType.word())
+                                        .then(Commands.argument("player", EntityArgument.player())
+                                                .executes(context -> transferQuarantine(
+                                                        context,
+                                                        contentPolicyService
+                                                )))))
                         .then(Commands.literal("destroy")
                                 .then(Commands.argument("id", StringArgumentType.word())
                                         .executes(context -> destroyQuarantine(context))))));
@@ -519,6 +526,23 @@ public final class DmCommand {
                     .append(entry.stacks().size());
         }
         source.sendSuccess(() -> Component.literal(message.toString()), false);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int transferQuarantine(
+            CommandContext<CommandSourceStack> context,
+            ContentPolicyService policy
+    ) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer actor = source.getPlayerOrException();
+        ServerPlayer target = EntityArgument.getPlayer(context, "player");
+        String id = StringArgumentType.getString(context, "id");
+        QuarantineActions.Result result = QuarantineActions.transfer(actor, id, target, policy);
+        if (!result.success()) {
+            source.sendFailure(Component.literal(result.message()));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(result.message()), false);
         return Command.SINGLE_SUCCESS;
     }
 

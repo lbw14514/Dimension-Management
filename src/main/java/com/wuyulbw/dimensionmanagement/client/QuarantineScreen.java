@@ -49,7 +49,10 @@ public final class QuarantineScreen extends Screen {
         header.addChild(new StringWidget(
                 320,
                 9,
-                Component.literal("共 " + this.payload.total() + " 条"),
+                Component.literal(
+                        "共 " + this.payload.total() + " 条 | 第 "
+                                + this.payload.page() + "/" + this.payload.pages() + " 页"
+                ),
                 this.font
         ));
 
@@ -58,11 +61,16 @@ public final class QuarantineScreen extends Screen {
 
         LinearLayout footer = this.layout.addToFooter(LinearLayout.horizontal().spacing(8));
         footer.addChild(Button.builder(Component.literal("刷新"), button ->
-                ClientPacketDistributor.sendToServer(new QuarantineActionPayload(
-                        "",
-                        QuarantineActionPayload.ACTION_REFRESH
-                ))
+                send("", QuarantineActionPayload.ACTION_REFRESH, this.payload.page())
         ).build());
+        Button previous = footer.addChild(Button.builder(Component.literal("上一页"), button ->
+                send("", QuarantineActionPayload.ACTION_REFRESH, this.payload.page() - 1)
+        ).build());
+        previous.active = this.payload.page() > 1;
+        Button next = footer.addChild(Button.builder(Component.literal("下一页"), button ->
+                send("", QuarantineActionPayload.ACTION_REFRESH, this.payload.page() + 1)
+        ).build());
+        next.active = this.payload.page() < this.payload.pages();
         footer.addChild(Button.builder(Component.literal("关闭"), button -> this.onClose()).build());
 
         this.layout.visitWidgets(this::addRenderableWidget);
@@ -82,8 +90,8 @@ public final class QuarantineScreen extends Screen {
         return false;
     }
 
-    private void send(String entryId, int action) {
-        ClientPacketDistributor.sendToServer(new QuarantineActionPayload(entryId, action));
+    private void send(String entryId, int action, int page) {
+        ClientPacketDistributor.sendToServer(new QuarantineActionPayload(entryId, action, page));
     }
 
     private static String formatTime(long epochMillis) {
@@ -115,15 +123,15 @@ public final class QuarantineScreen extends Screen {
             this.entry = entry;
             this.returnButton = Button.builder(
                     Component.literal("返还"),
-                    button -> send(entry.id(), QuarantineActionPayload.ACTION_RETURN)
+                    button -> send(entry.id(), QuarantineActionPayload.ACTION_RETURN, payload.page())
             ).build();
             this.claimButton = Button.builder(
                     Component.literal("领取"),
-                    button -> send(entry.id(), QuarantineActionPayload.ACTION_CLAIM)
+                    button -> send(entry.id(), QuarantineActionPayload.ACTION_CLAIM, payload.page())
             ).build();
             this.destroyButton = Button.builder(
                     Component.literal("销毁"),
-                    button -> send(entry.id(), QuarantineActionPayload.ACTION_DESTROY)
+                    button -> send(entry.id(), QuarantineActionPayload.ACTION_DESTROY, payload.page())
             ).build();
             this.returnButton.setWidth(BUTTON_WIDTH);
             this.claimButton.setWidth(BUTTON_WIDTH);

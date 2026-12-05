@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -29,6 +30,7 @@ import net.minecraft.world.level.storage.LevelResource;
 public final class QuarantineAuditLog {
     private static final Gson GSON = new GsonBuilder().create();
     private static final int MAX_READ_BYTES = 256 * 1024;
+    private static final long MAX_LOG_BYTES = 5L * 1024L * 1024L;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter
             .ofPattern("MM-dd HH:mm:ss")
             .withZone(ZoneId.systemDefault());
@@ -95,6 +97,19 @@ public final class QuarantineAuditLog {
         append(path(server), line);
     }
 
+    public static void logAuto(MinecraftServer server, QuarantineStore.Entry entry) {
+        log(
+                server,
+                "系统",
+                QuarantineStore.SYSTEM_PLAYER,
+                "auto_quarantine",
+                entry,
+                "",
+                0,
+                "自动进入暂存区: " + entry.reason()
+        );
+    }
+
     public static List<String> recent(MinecraftServer server, int limit) {
         return readRecent(path(server), limit);
     }
@@ -109,6 +124,7 @@ public final class QuarantineAuditLog {
     static void append(Path file, JsonObject line) {
         try {
             Files.createDirectories(file.toAbsolutePath().normalize().getParent());
+            rotateIfNeeded(file);
             Files.writeString(
                     file,
                     GSON.toJson(line) + '\n',
@@ -124,6 +140,17 @@ public final class QuarantineAuditLog {
                     exception.getMessage()
             );
         }
+    }
+
+    private static void rotateIfNeeded(Path file) throws IOException {
+        if (!Files.isRegularFile(file) || Files.size(file) < MAX_LOG_BYTES) {
+            return;
+        }
+        Path archive = file.resolveSibling(
+                "quarantine-" + System.currentTimeMillis() + ".log"
+        );
+        Files.move(file, archive, StandardCopyOption.REPLACE_EXISTING);
+        DimensionManagement.LOGGER.info("暂存区审计日志已归档到 {}", archive);
     }
 
     static List<String> readRecent(Path file, int limit) {

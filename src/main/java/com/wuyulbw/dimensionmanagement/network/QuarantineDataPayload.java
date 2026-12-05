@@ -11,12 +11,15 @@ import net.minecraft.resources.Identifier;
 public record QuarantineDataPayload(
         List<Entry> entries,
         String message,
-        int total
+        int total,
+        int page,
+        int pages
 ) implements CustomPacketPayload {
     public static final Type<QuarantineDataPayload> TYPE = new Type<>(
             Identifier.fromNamespaceAndPath(DimensionManagement.MOD_ID, "quarantine_data")
     );
-    public static final int MAX_ENTRIES = 256;
+    public static final int PAGE_SIZE = 8;
+    public static final int MAX_ENTRIES = PAGE_SIZE;
 
     public static final StreamCodec<RegistryFriendlyByteBuf, QuarantineDataPayload> STREAM_CODEC =
             StreamCodec.composite(
@@ -26,6 +29,10 @@ public record QuarantineDataPayload(
                     QuarantineDataPayload::message,
                     ByteBufCodecs.VAR_INT,
                     QuarantineDataPayload::total,
+                    ByteBufCodecs.VAR_INT,
+                    QuarantineDataPayload::page,
+                    ByteBufCodecs.VAR_INT,
+                    QuarantineDataPayload::pages,
                     QuarantineDataPayload::new
             );
 

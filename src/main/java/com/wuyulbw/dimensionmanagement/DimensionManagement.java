@@ -86,7 +86,7 @@ public final class DimensionManagement {
             CuriosCompat.register(contentPolicyService);
         }
         if (ModList.get().isLoaded("ftbquests")) {
-            FtbQuestsCompat.register(contentPolicyService, inventorySanitizer);
+            FtbQuestsCompat.register(contentPolicyService);
         }
         if (ModList.get().isLoaded("waystones")) {
             WaystonesCompat.register(configService);

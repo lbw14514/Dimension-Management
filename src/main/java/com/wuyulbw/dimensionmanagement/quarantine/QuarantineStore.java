@@ -7,13 +7,25 @@ import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.ListBuilder;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.wuyulbw.dimensionmanagement.DimensionManagement;
+import com.wuyulbw.dimensionmanagement.audit.QuarantineAuditLog;
 import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
+import com.wuyulbw.dimensionmanagement.player.PlayerStateCrashService;
+import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,6 +33,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
+import net.minecraft.world.level.storage.LevelResource;
 
 public final class QuarantineStore extends SavedData {
     public static final UUID SYSTEM_PLAYER = new UUID(0L, 0L);
@@ -40,6 +53,8 @@ public final class QuarantineStore extends SavedData {
     );
 
     private final List<Entry> entries = new ArrayList<>();
+    private transient MinecraftServer server;
+    private transient boolean sidecarLoaded;
 
     QuarantineStore() {
     }
@@ -49,7 +64,112 @@ public final class QuarantineStore extends SavedData {
     }
 
     public static QuarantineStore get(MinecraftServer server) {
-        return server.getDataStorage().computeIfAbsent(TYPE);
+        QuarantineStore store = server.getDataStorage().computeIfAbsent(TYPE);
+        store.server = server;
+        store.loadSidecar();
+        return store;
+    }
+
+    MinecraftServer server() {
+        return server;
+    }
+
+    private void loadSidecar() {
+        if (sidecarLoaded) {
+            return;
+        }
+        sidecarLoaded = true;
+        if (server == null) {
+            return;
+        }
+        Path file = sidecarFile();
+        if (!Files.isRegularFile(file)) {
+            return;
+        }
+        try {
+            CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
+            QuarantineStore loaded = CODEC.parse(NbtOps.INSTANCE, root).result().orElse(null);
+            if (loaded == null) {
+                DimensionManagement.LOGGER.warn("暂存区 sidecar 解析失败，保留 SavedData: {}", file);
+                return;
+            }
+            entries.clear();
+            entries.addAll(loaded.entries);
+            setDirty();
+            QuarantineJournal.reconcile(server, this);
+        } catch (Exception exception) {
+            DimensionManagement.LOGGER.warn("暂存区 sidecar 读取失败，保留 SavedData {}: {}", file, exception.getMessage());
+        }
+    }
+
+    private Path sidecarFile() {
+        return server.getWorldPath(LevelResource.ROOT)
+                .resolve("dimension-management")
+                .resolve("quarantine")
+                .resolve("store.nbt");
+    }
+
+    private void markChanged() {
+        setDirty();
+        saveSidecar();
+    }
+
+    void persistSidecarNow() {
+        saveSidecar();
+    }
+
+    private void saveSidecar() {
+        if (server == null) {
+            return;
+        }
+        Path target = sidecarFile().toAbsolutePath().normalize();
+        Path temp = target.resolveSibling(target.getFileName() + ".tmp");
+        try {
+            Files.createDirectories(target.getParent());
+            // 编码失败时不覆盖旧 sidecar，避免坏条目静默消失
+            var encoded = CODEC.encodeStart(NbtOps.INSTANCE, this);
+            if (encoded.error().isPresent()) {
+                DimensionManagement.LOGGER.warn(
+                        "暂存区 sidecar 编码失败，保留旧文件: {}",
+                        encoded.error().get().message()
+                );
+                return;
+            }
+            NbtIo.writeCompressed((CompoundTag) encoded.result().orElseThrow(), temp);
+            try {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException exception) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Exception exception) {
+            DimensionManagement.LOGGER.warn("暂存区 sidecar 写入失败 {}: {}", target, exception.getMessage());
+        } finally {
+            try {
+                Files.deleteIfExists(temp);
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    void restoreEntry(Entry entry) {
+        for (int index = 0; index < entries.size(); index++) {
+            if (entries.get(index).id().equals(entry.id())) {
+                entries.set(index, entry);
+                markChanged();
+                return;
+            }
+        }
+        entries.add(entry);
+        markChanged();
+    }
+
+    void applyJournalAfter(Entry before, List<ItemStack> after) {
+        if (after.isEmpty()) {
+            remove(before.id());
+            return;
+        }
+        Entry updated = copyWithStacks(before, after);
+        restoreEntry(updated);
     }
 
     public Entry quarantine(ServerPlayer player, Identifier sourceDimension, ItemStack stack, String reason) {
@@ -81,7 +201,7 @@ public final class QuarantineStore extends SavedData {
         for (int index = 0; index < entries.size(); index++) {
             if (entries.get(index).id().equals(id)) {
                 Entry removed = entries.remove(index);
-                setDirty();
+                markChanged();
                 return removed;
             }
         }
@@ -90,16 +210,27 @@ public final class QuarantineStore extends SavedData {
 
     public int giveTo(ServerPlayer player, String id, ContentPolicyService policy) {
         return giveTo(player.getInventory(), id,
-                itemId -> policy.isAllowed(player.level(), itemId, ContentPolicyService.CATEGORY_ITEMS));
+                itemId -> policy.isAllowed(player.level(), itemId, ContentPolicyService.CATEGORY_ITEMS),
+                player);
     }
 
     int giveTo(Inventory inventory, String id, Predicate<Identifier> allowed) {
+        return giveTo(inventory, id, allowed, null);
+    }
+
+    private int giveTo(
+            Inventory inventory,
+            String id,
+            Predicate<Identifier> allowed,
+            ServerPlayer player
+    ) {
         Entry entry = find(id);
         if (entry == null) {
             return 0;
         }
 
         List<ItemStack> remaining = new ArrayList<>();
+        List<ItemStack> movedStacks = new ArrayList<>();
         boolean changed = false;
         int moved = 0;
         for (ItemStack stack : entry.stacks()) {
@@ -108,7 +239,9 @@ public final class QuarantineStore extends SavedData {
                 ItemStack pending = stack.copy();
                 int before = pending.getCount();
                 if (mergeIntoInventory(inventory, pending)) {
-                    moved += before - pending.getCount();
+                    int amount = before - pending.getCount();
+                    moved += amount;
+                    movedStacks.add(stack.copyWithCount(amount));
                     changed = true;
                 }
                 if (!pending.isEmpty()) {
@@ -119,7 +252,18 @@ public final class QuarantineStore extends SavedData {
             }
         }
 
-        if (changed) {
+        if (!changed) {
+            return moved;
+        }
+
+        if (player != null && server != null) {
+            boolean journaled = QuarantineJournal.write(server, entry, movedStacks, remaining, player);
+            replaceEntry(entry, remaining);
+            PlayerStateCrashService.saveNow(player);
+            if (journaled) {
+                QuarantineJournal.clear(server);
+            }
+        } else {
             replaceEntry(entry, remaining);
         }
         return moved;
@@ -139,7 +283,10 @@ public final class QuarantineStore extends SavedData {
                 normalized
         );
         entries.add(entry);
-        setDirty();
+        markChanged();
+        if (server != null) {
+            QuarantineAuditLog.logAuto(server, entry);
+        }
         return entry;
     }
 
@@ -190,7 +337,7 @@ public final class QuarantineStore extends SavedData {
         }
 
         if (changed) {
-            setDirty();
+            markChanged();
         }
         return released;
     }
@@ -203,7 +350,7 @@ public final class QuarantineStore extends SavedData {
         for (int index = 0; index < entries.size(); index++) {
             if (entries.get(index).id().equals(entry.id())) {
                 entries.set(index, copyWithStacks(entry, remaining));
-                setDirty();
+                markChanged();
                 return;
             }
         }
@@ -323,11 +470,15 @@ public final class QuarantineStore extends SavedData {
                     for (A value : input) {
                         try {
                             DataResult<T> encoded = elementCodec.encodeStart(ops, value);
-                            encoded.result().ifPresent(result -> builder.add(result));
-                            encoded.error().ifPresent(error ->
-                                    LOGGER.warn("暂存区条目编码失败，已跳过: {}", error.message()));
+                            if (encoded.error().isPresent()) {
+                                String message = encoded.error().get().message();
+                                LOGGER.warn("暂存区条目编码失败，保留旧存档: {}", message);
+                                return DataResult.error(() -> "暂存区条目编码失败: " + message);
+                            }
+                            builder.add(encoded.result().orElseThrow());
                         } catch (RuntimeException exception) {
-                            LOGGER.warn("暂存区条目编码异常，已跳过: {}", exception.toString());
+                            LOGGER.warn("暂存区条目编码异常，保留旧存档: {}", exception.toString());
+                            return DataResult.error(() -> "暂存区条目编码异常: " + exception);
                         }
                     }
                     return builder.build(prefix);

@@ -29,10 +29,14 @@ public final class QuarantineNetwork {
     }
 
     public static void open(ServerPlayer player, String message) {
+        open(player, 1, message);
+    }
+
+    public static void open(ServerPlayer player, int requestedPage, String message) {
         if (!QuarantineActions.canOpen(player)) {
             PacketDistributor.sendToPlayer(
                     player,
-                    new QuarantineDataPayload(List.of(), "没有权限查看暂存区", 0)
+                    new QuarantineDataPayload(List.of(), "没有权限查看暂存区", 0, 1, 1)
             );
             return;
         }
@@ -40,11 +44,17 @@ public final class QuarantineNetwork {
         if (server == null) {
             return;
         }
+
         QuarantineStore store = QuarantineStore.get(server);
         List<QuarantineStore.Entry> all = store.allEntries();
+        int pageSize = QuarantineDataPayload.PAGE_SIZE;
+        int pages = Math.max(1, (all.size() + pageSize - 1) / pageSize);
+        int page = Math.min(Math.max(1, requestedPage), pages);
+        int from = (page - 1) * pageSize;
+        int to = Math.min(from + pageSize, all.size());
+
         List<QuarantineDataPayload.Entry> entries = new ArrayList<>();
-        int limit = Math.min(all.size(), QuarantineDataPayload.MAX_ENTRIES);
-        for (int index = 0; index < limit; index++) {
+        for (int index = from; index < to; index++) {
             QuarantineStore.Entry entry = all.get(index);
             int count = 0;
             for (ItemStack stack : entry.stacks()) {
@@ -69,14 +79,16 @@ public final class QuarantineNetwork {
                     count
             ));
         }
-        String finalMessage = message == null ? "" : message;
-        if (all.size() > limit) {
-            finalMessage = (finalMessage.isEmpty() ? "" : finalMessage + "；")
-                    + "仅显示前 " + limit + " 条，共 " + all.size() + " 条";
-        }
+
         PacketDistributor.sendToPlayer(
                 player,
-                new QuarantineDataPayload(entries, finalMessage, all.size())
+                new QuarantineDataPayload(
+                        entries,
+                        message == null ? "" : message,
+                        all.size(),
+                        page,
+                        pages
+                )
         );
     }
 
@@ -87,16 +99,16 @@ public final class QuarantineNetwork {
         context.enqueueWork(() -> {
             try {
                 if (!QuarantineActions.canOpen(player)) {
-                    open(player, "没有权限操作暂存区");
+                    open(player, payload.page(), "没有权限操作暂存区");
                     return;
                 }
                 if (payload.action() == QuarantineActionPayload.ACTION_REFRESH) {
-                    open(player, "");
+                    open(player, payload.page(), "");
                     return;
                 }
                 ContentPolicyService policy = ContentPolicyService.active();
                 if (policy == null) {
-                    open(player, "内容策略未初始化");
+                    open(player, payload.page(), "内容策略未初始化");
                     return;
                 }
                 QuarantineActions.Result result = switch (payload.action()) {
@@ -118,9 +130,9 @@ public final class QuarantineNetwork {
                     );
                     default -> new QuarantineActions.Result(false, "未知操作");
                 };
-                open(player, result.message());
+                open(player, payload.page(), result.message());
             } catch (RuntimeException exception) {
-                open(player, "操作失败: " + exception.getMessage());
+                open(player, payload.page(), "操作失败: " + exception.getMessage());
             }
         });
     }

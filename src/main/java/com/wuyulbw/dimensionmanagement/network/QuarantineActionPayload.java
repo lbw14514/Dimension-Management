@@ -7,7 +7,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
-public record QuarantineActionPayload(String entryId, int action) implements CustomPacketPayload {
+public record QuarantineActionPayload(String entryId, int action, int page) implements CustomPacketPayload {
     public static final Type<QuarantineActionPayload> TYPE = new Type<>(
             Identifier.fromNamespaceAndPath(DimensionManagement.MOD_ID, "quarantine_action")
     );
@@ -17,6 +17,8 @@ public record QuarantineActionPayload(String entryId, int action) implements Cus
                     QuarantineActionPayload::entryId,
                     ByteBufCodecs.VAR_INT,
                     QuarantineActionPayload::action,
+                    ByteBufCodecs.VAR_INT,
+                    QuarantineActionPayload::page,
                     QuarantineActionPayload::new
             );
 

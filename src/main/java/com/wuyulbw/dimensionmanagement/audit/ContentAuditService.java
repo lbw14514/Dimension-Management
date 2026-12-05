@@ -14,6 +14,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -149,6 +150,16 @@ public final class ContentAuditService {
         );
         for (Entity entity : level.getEntitiesOfClass(Entity.class, box)) {
             if (entity instanceof ServerPlayer) {
+                continue;
+            }
+            if (entity instanceof ItemEntity itemEntity) {
+                NestedItemSanitizer.sanitizeItemEntity(
+                        level,
+                        itemEntity,
+                        policy,
+                        store,
+                        "audit_item_entity"
+                );
                 continue;
             }
             NestedItemSanitizer.sanitizeEntity(level, entity, policy, store, "audit");
