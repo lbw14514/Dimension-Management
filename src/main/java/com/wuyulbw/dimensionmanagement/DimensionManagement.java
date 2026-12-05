@@ -1,12 +1,20 @@
 package com.wuyulbw.dimensionmanagement;
 
 import com.mojang.logging.LogUtils;
+import com.wuyulbw.dimensionmanagement.audit.ContentAuditService;
 import com.wuyulbw.dimensionmanagement.command.DmCommand;
+import com.wuyulbw.dimensionmanagement.compat.FtbQuestsCompat;
 import com.wuyulbw.dimensionmanagement.config.ConfigService;
+import com.wuyulbw.dimensionmanagement.content.ContentInterceptor;
+import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
+import com.wuyulbw.dimensionmanagement.content.InventorySanitizer;
 import com.wuyulbw.dimensionmanagement.datapack.DatapackGenerator;
 import com.wuyulbw.dimensionmanagement.datapack.DatapackService;
+import com.wuyulbw.dimensionmanagement.player.CuriosCompat;
+import com.wuyulbw.dimensionmanagement.player.EnderChestService;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -20,10 +28,32 @@ public final class DimensionManagement {
 
     private final ConfigService configService;
     private final DatapackService datapackService;
+    private final ContentPolicyService contentPolicyService;
+    private final ContentInterceptor contentInterceptor;
+    private final InventorySanitizer inventorySanitizer;
+    private final ContentAuditService contentAuditService;
+    private final EnderChestService enderChestService;
 
     public DimensionManagement(IEventBus modEventBus, ModContainer modContainer) {
         this.configService = new ConfigService();
         this.datapackService = new DatapackService(configService);
+        this.contentPolicyService = new ContentPolicyService(configService);
+        this.contentInterceptor = new ContentInterceptor(contentPolicyService);
+        this.contentInterceptor.register();
+        this.inventorySanitizer = new InventorySanitizer(contentPolicyService);
+        this.inventorySanitizer.register();
+        this.contentAuditService = new ContentAuditService(contentPolicyService);
+        this.contentAuditService.register();
+        this.enderChestService = new EnderChestService();
+        this.enderChestService.register();
+
+        if (ModList.get().isLoaded("curios")) {
+            CuriosCompat.register();
+        }
+        if (ModList.get().isLoaded("ftbquests")) {
+            FtbQuestsCompat.register(contentPolicyService);
+        }
+
         NeoForge.EVENT_BUS.addListener(this::onServerStarting);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
     }
@@ -38,6 +68,6 @@ public final class DimensionManagement {
     }
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
-        DmCommand.register(event.getDispatcher(), configService, datapackService);
+        DmCommand.register(event.getDispatcher(), configService, datapackService, contentPolicyService);
     }
 }

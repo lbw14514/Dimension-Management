@@ -28,6 +28,14 @@ sourceSets.main.resources {
 
 repositories {
     mavenCentral()
+    maven {
+        name = 'Curios'
+        url = uri('https://maven.theillusivec4.top/')
+    }
+    maven {
+        name = 'FTB'
+        url = uri('https://maven.ftb.dev/releases/')
+    }
 }
 
 base {
@@ -116,6 +124,10 @@ dependencies {
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    compileOnly 'top.theillusivec4.curios:curios-neoforge:15.0.0+26.1.2:api'
+    compileOnly 'dev.ftb.mods:ftb-quests-neoforge:26.1.2.9'
+    compileOnly 'dev.ftb.mods:ftb-library-neoforge:26.1.2.9'
 
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime

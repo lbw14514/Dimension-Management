@@ -12,14 +12,14 @@
 
 **作者** 雾雨卢本伟  
 **目标版本** Minecraft 26.1.2 / NeoForge 26.1.2.x / Java 25  
-**当前状态** M0 数据包生成已可编译，等待服务器加载验证
+**当前状态** M1 审计、末影箱、Curios、FTB 兼容已可编译，等待服务器验证
 
 | 项目 | 状态 |
 |---|---|
 | 可行性分析 | 已完成 |
 | 设计文档 | 当前 README |
 | 设计默认值 | 已确认 2026-12-05 |
-| 代码实现 | M0 进行中 |
+| 代码实现 | M1 进行中 |
 | 可下载构建 | 本地开发构建可用，未发布 |
 | 许可证 | 未定，发布前补 LICENSE |
 
@@ -58,13 +58,13 @@
 | 逐维度游戏模式 | 进入时继承、给默认值或强制设置 | 规划 |
 | 逐维度游戏规则 | 单独分支，JSON 配置加 GUI | 规划 |
 | 逐维度难度 | 单独分支，先做逻辑难度，再做原版难度重定向 | 规划 |
-| 内容策略 | 模组级默认加单条目覆盖，单条目优先，未知内容默认拒绝并记录 | 规划 |
-| 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和转移 | 规划 |
-| 内容审计 | 事件触发加定期分批，扫描容器、实体背包和方块实体 | 规划 |
+| 内容策略 | 模组级默认加单条目覆盖，单条目优先，未知内容默认拒绝并记录 | M1 部分实现 |
+| 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和领取 | M1 已实现，待验证 |
+| 内容审计 | 每 20 tick 扫描玩家周围 8 个已加载区块，容器和物品处理器都查 | M1 已实现，待验证 |
 | 主动清理 | 区块加载时清理违规方块和实体，作为兜底 | 规划 |
 | 传送 | 命令传送、传送门策略、Waystones 集成 | 规划 |
 | 数据隔离 | 26.1 原生逐维度区块、实体、POI、SavedData | 原生支持 |
-| 玩家状态隔离 | 首版隔离背包、快捷栏、副手、盔甲、经验、生命、饥饿、药水效果、饰品栏、末影箱 | 规划 |
+| 玩家状态隔离 | 末影箱和 Curios 已逐维度隔离；背包只清洗违禁物品，不隔离；生命、饥饿、药水效果后续 | M1 部分实现 |
 
 ## 不能做什么
 
@@ -366,11 +366,14 @@ config/dimension-management/dimensions/dimensionmanagement/sky_realm.json
 | `/dm dump` | 输出解析后的配置和生成的数据包 |
 | `/dm audit` | 输出兼容性和内容审计报告 |
 | `/dm tp <dimension>` | 传送到指定维度 |
-| `/dm quarantine list <player>` | 查看隔离仓库 |
-| `/dm quarantine return <player> <id>` | 返还指定暂存物品 |
-| `/dm quarantine transfer <player> <id>` | 转移暂存物品 |
-| `/dm quarantine destroy <player> <id>` | 销毁暂存物品，需要二次确认 |
+| `/dm quarantine list` | 查看自己的暂存条目 |
+| `/dm quarantine listall` | 查看所有暂存条目 |
+| `/dm quarantine return <id>` | 返还给原玩家，要求在线 |
+| `/dm quarantine claim <id>` | 把条目领取给自己，管理员用 |
+| `/dm quarantine destroy <id>` | 销毁暂存条目 |
 | `/dm safe-mode` | 关闭策略和 mixin，只保留维度注册 |
+
+当前已实现 `/dm list`、`/dm validate`、`/dm build`、`/dm dump` 和 `/dm quarantine list|listall|return|claim|destroy`。`/dm reload`、`/dm tp`、`/dm audit`、`/dm safe-mode` 还是规划。
 
 改世界生成、维度类型、种子后，通常需要重启或新建世界。不要指望 `/dm reload` 原地换地形。
 
@@ -453,7 +456,7 @@ Waystones 不在时，模组自己提供命令传送和基础传送门策略。
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | M0 技术验证 | 项目骨架、配置读取、维度清单、`/dm` 命令、数据包生成、构建和测试 | 进行中，传送和服务器加载验证未做 |
-| M1 Alpha | 逐维度生成器、种子、刷怪、游戏模式、内容策略、隔离仓库、审计、清理、世界生成过滤 | 未开始 |
+| M1 Alpha | 逐维度生成器、种子、刷怪、游戏模式、内容策略、隔离仓库、审计、清理、世界生成过滤 | 进行中，审计、末影箱、Curios、FTB 和命令已做 |
 | M2 Beta | 玩家状态首版、逐维度难度和游戏规则分支、模组维度覆盖、世界创建界面 | 未开始 |
 | 后续 | 运行时增删维度、客户端兼容、更多模组适配 | 未开始 |
 
@@ -494,11 +497,56 @@ Waystones 不在时，模组自己提供命令传送和基础传送门策略。
 - JUnit 测试覆盖配置解析、内容策略判定、数据包生成和 preset 合并。
 - GitHub Actions 构建工作流已添加。
 
-M0 尚未完成的部分：
+## M1 内容拦截、审计和兼容层已落地
+
+已接入 `ContentInterceptor`，按维度读取内容策略，只处理服务端：
+
+- 方块放置：`BlockEvent.EntityPlaceEvent`
+- 方块破坏：`BreakBlockEvent`，取消后通知客户端
+- 右键方块和物品：`PlayerInteractEvent.RightClickBlock`、`RightClickItem`
+- 实体交互：`PlayerInteractEvent.EntityInteract`、`EntityInteractSpecific`
+- 攻击实体：`AttackEntityEvent`
+- 生物生成：`FinalizeSpawnEvent`，用 `setSpawnCancelled(true)`
+- 生物掉落：`LivingDropsEvent`，过滤被禁物品
+- 物品拾取：`ItemEntityPickupEvent.Pre`，物品实体直接转暂存区
+- 未配置或禁用的维度默认放行
+- 拦截提示走动作栏，带 20 tick 冷却
+
+已接入 `QuarantineStore` 和 `InventorySanitizer`：
+
+- 暂存区挂在 `server.getDataStorage()`，不归属任何维度
+- 条目记录玩家、来源维度、时间、原因和物品
+- 玩家背包每 20 tick 清洗一次
+- 维度切换和登录时立即清洗
+- 合成完成和村民交易后立即清洗
+- 打开和关闭容器时清洗容器槽位
+- 进入允许维度时自动返还，背包放不下就继续保留
+- 拾取被禁物品时物品实体直接移除并进入暂存区
+
+已接入后台审计和兼容层：
+
+- `ContentAuditService` 每 20 tick 扫描玩家周围最多 8 个已加载区块
+- 审计同时支持 `Container` 和 `Capabilities.Item.BLOCK` 的 `ResourceHandler`
+- 审计发现的物品进入系统暂存区，管理员可以 `claim`
+- `EnderChestStore` 和 `EnderChestService` 做逐维度末影箱
+- `CuriosCompat` 和 `CuriosStateStore` 做逐维度 Curios 饰品栏
+- `FtbQuestsCompat` 在 `ClaimRewardEvent.GrantItem` 发放前拦截并转暂存区
+- 暂存区命令：`list`、`listall`、`return`、`claim`、`destroy`
+
+尚未覆盖：
+
+- 审计只处理已加载区块，离线和未加载区块不保证
+- 系统暂存条目不会自动返还，需要管理员 `claim`
+- 玩家背包本身没有逐维度隔离，只做内容清洗
+- 逐维度生命、饥饿、药水效果还没做
+- Curios 和 FTB 没有装对应模组时不会加载兼容类，也没做运行验证
+- 已经生成内容的主动清理
+
+仍未完成：
 
 - 生成的数据包在专用服务器里实际加载新维度的验证。
-- 内容拦截、隔离仓库、审计和清理。
-- 玩家状态隔离。
+- 内容拦截、审计、末影箱、Curios 和 FTB 的游戏内验证。
+- 生命、饥饿、药水效果隔离。
 - Waystones 集成。
 - 世界创建 GUI。
 
@@ -520,32 +568,40 @@ M0 尚未完成的部分：
 src/main/java/.../dimensionmanagement/
   DimensionManagement.java
   config/
-    ConfigLoader.java
-    DimensionSpec.java
-    ConfigValidator.java
+    ConfigPaths.java
+    ConfigService.java
+    ContentPolicy.java
+    DimensionConfig.java
+    DimensionConfigLoader.java
   datapack/
     DatapackGenerator.java
-    DimensionTypeWriter.java
-    WorldPresetWriter.java
+    DatapackService.java
   catalog/
     DimensionCatalog.java
-    ModCatalog.java
+    DimensionSummary.java
+  content/
+    ContentPolicyService.java
+    ContentInterceptor.java
+    InventorySanitizer.java
   runtime/
     InfiniverseAdapter.java
   teleport/
     TeleportService.java
     WaystonesCompat.java
   policy/
-    ContentPolicyEngine.java
     SpawnPolicy.java
     WorldgenPolicy.java
   quarantine/
     QuarantineStore.java
   audit/
-    AuditService.java
-    ChunkCleaner.java
+    ContentAuditService.java
   player/
-    PlayerStateStore.java
+    EnderChestStore.java
+    EnderChestService.java
+    CuriosStateStore.java
+    CuriosCompat.java
+  compat/
+    FtbQuestsCompat.java
   command/
     DmCommand.java
   mixin/
@@ -608,6 +664,8 @@ Get-Content -LiteralPath runclient.log -Tail 80
 | NeoForge 26.1.2.x | 模组加载器 | 固定小版本，不跨版本混用 |
 | Infiniverse 26.1.0.1 | 运行时维度 | MIT，要求 NeoForge 26.1.0.17-beta 以上 |
 | Waystones 26.1.2.9+ | 传送兼容 | 可选，`compileOnly`，不打包 |
+| Curios 15.0.0+26.1.2 | 饰品栏兼容 | 可选，`compileOnly`，未安装时不加载兼容类 |
+| FTB Quests 26.1.2.9 | 任务奖励兼容 | 可选，`compileOnly`，未安装时不加载兼容类 |
 | Gson | JSON 配置 | Minecraft 自带 |
 | Mixin | 拦截原版逻辑 | NeoForge 自带 |
 | GameTest | 自动化测试 | 进 CI |
@@ -622,7 +680,7 @@ Get-Content -LiteralPath runclient.log -Tail 80
 | 任务和奖励模组 | 全局任务界面、奖励发放、团队数据 | 奖励入口做适配；漏掉的靠审计；任务 UI 不在范围 |
 | 跨维度存储 | AE2、Refined Storage、EnderStorage 等 | 限制维度外仍可能访问内容；禁止相关方块和物品或列入兼容清单 |
 | 自定义容器和饰品 | 背包、饰品、工具带、宠物背包 | 能力或 API 适配加审计；不能只遍历原版槽位 |
-| 玩家状态模组 | 饰品、背包、墓碑、灵魂绑定 | 首版逐维度隔离；需要适配；崩溃和死亡测试 |
+| 玩家状态模组 | 饰品、背包、墓碑、灵魂绑定 | 背包清洗、末影箱、Curios 已做；生命和饥饿待做；需要适配和崩溃测试 |
 | 无法通用适配 | 自定义注册表、全局静态状态、异步网络 | 单独兼容清单；提供开关和 safe mode；不承诺通用修复 |
 | 地图和小地图 | 客户端行为，服务端改不了 | 文档说明；可选客户端兼容 |
 | 性能模组 | Mixin 冲突 | 客户端和服务端都测；提供 safe mode |

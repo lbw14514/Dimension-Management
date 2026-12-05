@@ -1,0 +1,188 @@
+package com.wuyulbw.dimensionmanagement.content;
+
+import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.MerchantResultSlot;
+import net.minecraft.world.inventory.ResultSlot;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.TradeWithVillagerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+
+public final class InventorySanitizer {
+    private static final long MESSAGE_COOLDOWN_TICKS = 20L;
+    private static final int SCAN_INTERVAL_TICKS = 20;
+
+    private final ContentPolicyService policy;
+    private final Map<UUID, Long> lastMessageTick = new HashMap<>();
+
+    public InventorySanitizer(ContentPolicyService policy) {
+        this.policy = policy;
+    }
+
+    public void register() {
+        NeoForge.EVENT_BUS.addListener(this::onPlayerTick);
+        NeoForge.EVENT_BUS.addListener(this::onChangedDimension);
+        NeoForge.EVENT_BUS.addListener(this::onLoggedIn);
+        NeoForge.EVENT_BUS.addListener(this::onCrafted);
+        NeoForge.EVENT_BUS.addListener(this::onTrade);
+        NeoForge.EVENT_BUS.addListener(this::onContainerOpen);
+        NeoForge.EVENT_BUS.addListener(this::onContainerClose);
+    }
+
+    private void onPlayerTick(PlayerTickEvent.Post event) {
+        if (event.getEntity() instanceof ServerPlayer player && player.tickCount % SCAN_INTERVAL_TICKS == 0) {
+            sanitize(player);
+            releaseAllowed(player);
+        }
+    }
+
+    private void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            sanitize(player);
+            releaseAllowed(player);
+        }
+    }
+
+    private void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            sanitize(player);
+            releaseAllowed(player);
+        }
+    }
+
+    private void onCrafted(PlayerEvent.ItemCraftedEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            sanitize(player);
+        }
+    }
+
+    private void onTrade(TradeWithVillagerEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            sanitize(player);
+        }
+    }
+
+    private void onContainerOpen(PlayerContainerEvent.Open event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            sanitizeMenu(player, event.getContainer(), "container");
+        }
+    }
+
+    private void onContainerClose(PlayerContainerEvent.Close event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            sanitizeMenu(player, event.getContainer(), "container");
+        }
+    }
+
+    private int sanitizeMenu(ServerPlayer player, AbstractContainerMenu menu, String reason) {
+        MinecraftServer server = player.level().getServer();
+        if (server == null) {
+            return 0;
+        }
+
+        QuarantineStore store = QuarantineStore.get(server);
+        int moved = 0;
+
+        for (Slot slot : menu.slots) {
+            if (slot.container == player.getInventory()
+                    || slot instanceof ResultSlot
+                    || slot instanceof MerchantResultSlot) {
+                continue;
+            }
+            ItemStack stack = slot.getItem();
+            if (stack.isEmpty()) {
+                continue;
+            }
+            Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            if (id == null || policy.isAllowed(player.level(), id, ContentPolicyService.CATEGORY_ITEMS)) {
+                continue;
+            }
+            slot.set(ItemStack.EMPTY);
+            slot.setChanged();
+            store.quarantine(
+                    player,
+                    player.level().dimension().identifier(),
+                    stack.copy(),
+                    reason
+            );
+            moved++;
+        }
+
+        if (moved > 0) {
+            notify(player, "dimensionmanagement.message.content_quarantined", moved);
+        }
+        return moved;
+    }
+
+    public int sanitize(ServerPlayer player) {
+        return sanitizeContainer(player, player.getInventory(), "inventory");
+    }
+
+    public int sanitizeContainer(ServerPlayer player, Container container, String reason) {
+        MinecraftServer server = player.level().getServer();
+        if (server == null) {
+            return 0;
+        }
+
+        QuarantineStore store = QuarantineStore.get(server);
+        int moved = 0;
+
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            ItemStack stack = container.getItem(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            if (id == null || policy.isAllowed(player.level(), id, ContentPolicyService.CATEGORY_ITEMS)) {
+                continue;
+            }
+            container.setItem(slot, ItemStack.EMPTY);
+            store.quarantine(
+                    player,
+                    player.level().dimension().identifier(),
+                    stack.copy(),
+                    reason
+            );
+            moved++;
+        }
+
+        if (moved > 0) {
+            notify(player, "dimensionmanagement.message.content_quarantined", moved);
+        }
+        return moved;
+    }
+
+    private void releaseAllowed(ServerPlayer player) {
+        MinecraftServer server = player.level().getServer();
+        if (server == null) {
+            return;
+        }
+        int released = QuarantineStore.get(server).releaseAllowed(player, policy);
+        if (released > 0) {
+            notify(player, "dimensionmanagement.message.content_released", released);
+        }
+    }
+
+    private void notify(ServerPlayer player, String key, int count) {
+        long now = player.level().getGameTime();
+        Long last = lastMessageTick.get(player.getUUID());
+        if (last != null && now - last < MESSAGE_COOLDOWN_TICKS) {
+            return;
+        }
+        lastMessageTick.put(player.getUUID(), now);
+        player.sendOverlayMessage(Component.translatable(key, count));
+    }
+}
