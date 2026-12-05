@@ -109,7 +109,8 @@ public final class InventorySanitizer {
             if (stack.isEmpty()) {
                 continue;
             }
-            boolean playerOwned = slot.container == player.getInventory();
+            boolean playerOwned = slot.container == player.getInventory()
+                    || slot.container == player.getEnderChestInventory();
             NestedItemSanitizer.Result result = NestedItemSanitizer.sanitizeStack(
                     player.level(),
                     player,
@@ -177,10 +178,22 @@ public final class InventorySanitizer {
         }
         QuarantineStore store = QuarantineStore.get(server);
         int moved = 0;
+        Entity vehicle = player.getVehicle();
+        if (vehicle != null) {
+            moved += NestedItemSanitizer.sanitizeEntity(
+                    player.level(),
+                    vehicle,
+                    policy,
+                    store,
+                    "entity_inventory"
+            );
+        }
         for (Entity entity : player.level().getEntities(
                 player,
                 player.getBoundingBox().inflate(16.0),
-                candidate -> candidate != player && ownedOrVehicle(candidate, player)
+                candidate -> candidate != player
+                        && candidate != vehicle
+                        && ownedOrVehicle(candidate, player)
         )) {
             moved += NestedItemSanitizer.sanitizeEntity(
                     player.level(),

@@ -16,6 +16,8 @@ import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.component.BundleContents;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.access.ItemAccess;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.item.ItemUtil;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
@@ -58,6 +60,7 @@ public final class NestedItemSanitizer {
         removed += sanitizeBundleComponent(
                 level, owner, result, policy, store, reason, playerOwned, depth
         );
+        removed += sanitizeItemCapability(level, owner, result, policy, store, reason, playerOwned);
         return new Result(result, removed);
     }
 
@@ -138,6 +141,56 @@ public final class NestedItemSanitizer {
                         level.dimension().identifier(),
                         resource.toStack(extracted),
                         reason
+                );
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    private static int sanitizeItemCapability(
+            ServerLevel level,
+            ServerPlayer owner,
+            ItemStack stack,
+            ContentPolicyService policy,
+            QuarantineStore store,
+            String reason,
+            boolean playerOwned
+    ) {
+        if (stack.isEmpty()) {
+            return 0;
+        }
+        ResourceHandler<ItemResource> handler = stack.getCapability(
+                Capabilities.Item.ITEM,
+                ItemAccess.forStack(stack)
+        );
+        if (handler == null) {
+            return 0;
+        }
+        int removed = 0;
+        for (int slot = 0; slot < handler.size(); slot++) {
+            ItemStack nested = ItemUtil.getStack(handler, slot);
+            if (nested.isEmpty()) {
+                continue;
+            }
+            Identifier id = BuiltInRegistries.ITEM.getKey(nested.getItem());
+            if (id == null || policy.isAllowed(level, id, ContentPolicyService.CATEGORY_ITEMS)) {
+                continue;
+            }
+            ItemResource resource = ItemResource.of(nested);
+            try (Transaction transaction = Transaction.openRoot()) {
+                int extracted = handler.extract(slot, resource, nested.getCount(), transaction);
+                if (extracted <= 0) {
+                    continue;
+                }
+                transaction.commit();
+                quarantine(
+                        level,
+                        owner,
+                        store,
+                        resource.toStack(extracted),
+                        reason,
+                        playerOwned
                 );
                 removed++;
             }

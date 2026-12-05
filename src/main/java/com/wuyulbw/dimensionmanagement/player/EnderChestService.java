@@ -8,8 +8,10 @@ import java.util.List;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 public final class EnderChestService {
@@ -24,6 +26,42 @@ public final class EnderChestService {
         NeoForge.EVENT_BUS.addListener(this::onLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onChangedDimension);
         NeoForge.EVENT_BUS.addListener(this::onClone);
+        NeoForge.EVENT_BUS.addListener(this::onContainerOpen);
+    }
+
+    private void onContainerOpen(PlayerContainerEvent.Open event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        for (Slot slot : event.getContainer().slots) {
+            if (slot.container == player.getEnderChestInventory()) {
+                int moved = sanitizeCurrent(player);
+                if (moved > 0) {
+                    event.getContainer().broadcastChanges();
+                }
+                return;
+            }
+        }
+    }
+
+    private int sanitizeCurrent(ServerPlayer player) {
+        MinecraftServer server = player.level().getServer();
+        if (server == null) {
+            return 0;
+        }
+        int moved = NestedItemSanitizer.sanitizeContainer(
+                player.level(),
+                player,
+                player.getEnderChestInventory(),
+                policy,
+                QuarantineStore.get(server),
+                "ender_chest",
+                true
+        );
+        if (moved > 0) {
+            player.getEnderChestInventory().setChanged();
+        }
+        return moved;
     }
 
     private void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
