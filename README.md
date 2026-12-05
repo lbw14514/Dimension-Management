@@ -55,6 +55,9 @@
 - 内容策略全分类 Mixin 启动成功：RecipeManager、Structure、LootTable、PlacedFeature 都应用
 - 战利品实测：允许的战利品表掉落 6 件，被拒的战利品表掉落 0 件
 - 配方静态策略单测通过
+- `/dm audit`、`/dm safe-mode on/off`、`/dm reload`、`/dm quarantine menu` 在开发服务器执行成功
+- QuarantineAuditLog 单测覆盖追加读取、坏行跳过和条数限制
+- 暂存区窗口 GUI、`/dm tp`、客户端载荷画面没有实机验证
 - 结构、特征、群系入口没有做真实区块/群系回归
 - 未做玩家游戏模式、动物生成、模组嵌套容器、宠物/坐骑背包、末影箱和 Curios 的实机验证；箱子顶层物品隔离和主动清理已实测
 - 暂存区菜单带条目的返回/领取/销毁点击操作未实机验证
@@ -97,11 +100,13 @@
 | 逐维度游戏规则 | 配置驱动，Mixin 接管 `ServerLevel#getGameRules` | 已实现，外部 UI 待做 |
 | 逐维度难度 | 配置驱动，未配置回退全局 | 已实现，外部 UI 待做 |
 | 逐维度时间天气 | 固定时钟、clear/rain/thunder；天气按维度独立 | 已实现，时间跟随维度默认时钟 |
+| 逐维度世界预设 | 单文件 `world_preset`，按 LevelStem id 取模板，缺失字段时才用 | 已实现，未实机 |
 | 逐维度结构生成开关 | `runtime-dimensions.json` 每项 `structures`，Mixin 拦截结构起点生成 | 已实现 |
 | 世界创建逐维度界面 | 外部 C++ 界面读写单文件，可新建维度 | 已实现，真实操作未验证 |
 | 内容策略 | 模组级默认加单条目覆盖，单条目优先，全分类入口拦截 | 已实现，去重日志 |
 | 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和领取 | M1 已实现，待验证 |
-| 暂存区管理界面 | 聊天点击菜单，分页查看、返还、领取、销毁 | 已实现 |
+| 暂存区管理界面 | 窗口式 GUI 加聊天菜单，分页查看、返还、领取、销毁 | 已实现，GUI 未实机 |
+| 管理员审计日志 | 返还、领取、销毁写世界目录 JSONL，`/dm audit` 查看 | 已实现 |
 | 完整兼容性清单 | `COMPATIBILITY.md` 加 `/dm compat` 动态加载状态 | 已实现 |
 | 内容审计 | 每 20 tick 扫描玩家周围 8 个已加载区块，容器、实体背包和物品处理器都查 | 已实现，嵌套容器递归 |
 | 主动清理 | 区块加载时清理显式拒绝的方块和实体，带每 tick 预算 | 已实现，方块实体 NBT 记录 |
@@ -265,7 +270,19 @@ config/dimension-management/runtime-dimensions.json
 - `defaults.content` 给 UI 新建维度时复制。
 - `source=managed` 时 mod 生成 `dimension` 数据包；`source=existing` 时只挂规则、内容和结构开关，不生成维度。
 - `structures` 控制该维度是否生成新结构。
+- `world_preset` 可选；只在 `dimension_type` 或 `generator` 缺失时使用。优先按维度 ID 在预设里找同名 `LevelStem`，找不到才用预设的主世界模板；显式字段始终优先。
 - `seed` 是字符串或 `null`。
+
+想直接套预设模板时，省略 `dimension_type` 和 `generator`：
+
+```json
+{
+  "id": "dimensionmanagement:preset_realm",
+  "source": "managed",
+  "world_preset": "minecraft:normal"
+}
+```
+
 - `dimension_type` 支持 `mode=existing` + `id`、`mode=preset` + `preset`、`mode=raw` + `raw`。
 - `generator` 直接使用原版 `ChunkGenerator` JSON。
 - `content` 空对象按 `deny` 处理；`existing` 维度不写 `content` 时默认允许，避免锁死原版维度。
@@ -307,17 +324,18 @@ config/dimension-management/runtime-dimensions.json
 | `/dm export` | 刷新单文件里的服务端环境，保留 dimensions |
 | `/dm weather` | 输出每个已加载维度的 rain/thunder 状态 |
 | `/dm compat` | 输出兼容性清单和模组加载状态 |
-| `/dm audit` | 输出兼容性和内容审计报告 |
-| `/dm tp <dimension>` | 传送到指定维度 |
+| `/dm audit [limit]` | 输出管理员操作审计日志，默认 20 条 |
+| `/dm tp <player> <dimension> [x y z]` | 管理员传送玩家到指定维度 |
+| `/dm quarantine gui` | 打开窗口式暂存区管理界面 |
 | `/dm quarantine menu [page]` | 聊天点击菜单，分页查看和操作暂存条目 |
 | `/dm quarantine list` | 查看自己的暂存条目 |
 | `/dm quarantine listall` | 查看所有暂存条目 |
 | `/dm quarantine return <id>` | 返还给原玩家，要求在线 |
 | `/dm quarantine claim <id>` | 把条目领取给自己，管理员用 |
-| `/dm quarantine destroy <id>` | 销毁暂存条目 |
-| `/dm safe-mode` | 关闭策略和 mixin，只保留维度注册 |
+| `/dm quarantine destroy <id>` | 销毁暂存条目，写审计日志 |
+| `/dm safe-mode [on|off]` | 查看、开启或关闭安全模式；安全模式下内容默认拒绝，规则/结构/时间天气/游戏模式暂停 |
 
-当前已实现 `/dm list`、`/dm validate`、`/dm build`、`/dm dump`、`/dm export`、`/dm weather`、`/dm compat` 和 `/dm quarantine menu|list|listall|return|claim|destroy`。`/dm reload`、`/dm tp`、`/dm audit`、`/dm safe-mode` 还是规划。
+当前已实现 `/dm list`、`/dm validate`、`/dm build`、`/dm dump`、`/dm export`、`/dm weather`、`/dm compat`、`/dm audit`、`/dm reload`、`/dm tp`、`/dm safe-mode` 和 `/dm quarantine gui|menu|list|listall|return|claim|destroy`。
 
 改世界生成、维度类型、种子后，通常需要重启或新建世界。不要指望 `/dm reload` 原地换地形。
 
@@ -493,8 +511,8 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - `PlayerStateCrashStore` 每 1 秒写背包、经验、生命、饥饿、药水、末影箱 sidecar，登录和切维度优先读 sidecar
 - `FtbQuestsCompat` 不取消 `ClaimRewardEvent.GrantItem`，发放后下一 tick 清洗并转暂存区
 - `WaystonesCompat` 用选择菜单事件过滤目标，用 `WaystoneTeleportEvent.Before` 做服务端拦截
-- 暂存区命令：`menu`、`list`、`listall`、`return`、`claim`、`destroy`
-- `/dm compat` 输出兼容性清单和当前模组加载状态
+- 暂存区：窗口式 GUI、聊天菜单、`list`、`listall`、`return`、`claim`、`destroy`，操作写审计日志
+- `/dm audit`、`/dm reload`、`/dm tp`、`/dm safe-mode` 和 `/dm compat` 已注册
 
 尚未覆盖：
 
@@ -530,6 +548,13 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - 单文件损坏时进安全模式，不覆盖原文件；需要手动修或删除后重新迁移。
 - 结构开关只拦 `ChunkGenerator#createStructures`，不删除已有结构，也不拦模组绕过原版结构入口直接写的结构。
 - 外部 C++ 界面只保证编译、单测和启动，未做真实鼠标操作验证。
+- `world_preset` 只在 `dimension_type`/`generator` 缺失时使用；找不到同名 LevelStem 会回退到预设主世界模板，显式字段优先。
+- `/dm tp` 是管理员命令，会绕过 Waystones 的 travel 方向限制。
+- 安全模式是 fail-closed：内容默认拒绝，规则、结构、时间天气、游戏模式暂停；不是“只关策略放行交互”。
+- `/dm reload` 会重新校验内容 ID 和重载规则，但不重建世界生成数据包。
+- 暂存区窗口 GUI 一次最多同步 256 条，没有分页；GUI 和点击操作未实机验证。
+- 暂存区审计日志在 `<world>/dimension-management/audit/quarantine.log`，每条同步写，没有轮转；只记录物品 ID 和数量，不记录完整组件 NBT。
+- 暂存区物品在背包和 SavedData 之间不是事务写，崩溃窗口仍可能重复或丢失物品。
 
 仍未完成：
 
@@ -585,16 +610,25 @@ src/main/java/.../dimensionmanagement/
     SpawnPolicyService.java
     TimeWeatherService.java
   teleport/
-    TeleportService.java
     WaystonesCompat.java
   policy/
     SpawnPolicy.java
     WorldgenPolicy.java
   quarantine/
+    QuarantineActions.java
     QuarantineStore.java
   audit/
     ActiveCleanupService.java
     ContentAuditService.java
+    QuarantineAuditLog.java
+  network/
+    QuarantineActionPayload.java
+    QuarantineDataPayload.java
+    QuarantineNetwork.java
+  client/
+    ClientPayloadHandler.java
+    DimensionManagementClient.java
+    QuarantineScreen.java
   player/
     EnderChestStore.java
     EnderChestService.java

@@ -8,8 +8,17 @@ import net.minecraft.resources.Identifier;
 
 public final class RuntimeProfileService {
     private static volatile Map<Identifier, Boolean> structures = Map.of();
+    private static volatile boolean safeMode;
 
     private RuntimeProfileService() {
+    }
+
+    public static void setSafeMode(boolean value) {
+        safeMode = value;
+    }
+
+    public static boolean isSafeMode() {
+        return safeMode;
     }
 
     public static void apply(DimensionConfigLoader.LoadResult result) {
@@ -21,6 +30,9 @@ public final class RuntimeProfileService {
     }
 
     public static boolean structuresEnabled(Identifier dimension) {
+        if (safeMode) {
+            return true;
+        }
         return structures.getOrDefault(dimension, true);
     }
 }

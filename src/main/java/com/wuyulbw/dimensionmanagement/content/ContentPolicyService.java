@@ -27,6 +27,10 @@ public final class ContentPolicyService {
         active = this;
     }
 
+    public static ContentPolicyService active() {
+        return active;
+    }
+
     public static boolean allowed(Level level, Identifier id, String category) {
         ContentPolicyService service = active;
         return service == null || service.isAllowed(level, id, category);

@@ -98,6 +98,7 @@ public final class RuntimeProfileLoader {
         String source = readString(json, "source", "managed");
         boolean override = readBoolean(json, "override", false, label(index, idText), errors);
         boolean structures = readBoolean(json, "structures", true, label(index, idText), errors);
+        String worldPreset = readString(json, "world_preset", null);
         JsonObject dimensionType = readObject(json, "dimension_type", label(index, idText), errors);
         JsonObject generator = readObject(json, "generator", label(index, idText), errors);
         JsonObject rules = readObject(json, "rules", label(index, idText), errors);
@@ -118,6 +119,7 @@ public final class RuntimeProfileLoader {
                 source,
                 override,
                 structures,
+                worldPreset,
                 dimensionType,
                 generator,
                 seed,

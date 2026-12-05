@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.wuyulbw.dimensionmanagement.config.ConfigService;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
 import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
+import com.wuyulbw.dimensionmanagement.runtime.RuntimeProfileService;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
@@ -24,6 +25,9 @@ public final class SpawnPolicyService {
     }
 
     private void onFinalizeSpawn(FinalizeSpawnEvent event) {
+        if (RuntimeProfileService.isSafeMode()) {
+            return;
+        }
         Mob mob = event.getEntity();
         Level level = mob.level();
         if (level.isClientSide()) {

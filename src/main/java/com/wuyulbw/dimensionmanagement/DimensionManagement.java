@@ -12,6 +12,7 @@ import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
 import com.wuyulbw.dimensionmanagement.content.InventorySanitizer;
 import com.wuyulbw.dimensionmanagement.datapack.DatapackGenerator;
 import com.wuyulbw.dimensionmanagement.datapack.DatapackService;
+import com.wuyulbw.dimensionmanagement.network.QuarantineNetwork;
 import com.wuyulbw.dimensionmanagement.player.CuriosCompat;
 import com.wuyulbw.dimensionmanagement.player.EnderChestService;
 import com.wuyulbw.dimensionmanagement.player.InventoryIsolationService;
@@ -91,6 +92,7 @@ public final class DimensionManagement {
             WaystonesCompat.register(configService);
         }
 
+        modEventBus.addListener(QuarantineNetwork::register);
         NeoForge.EVENT_BUS.addListener(this::onServerStarting);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
     }
@@ -121,6 +123,12 @@ public final class DimensionManagement {
     }
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
-        DmCommand.register(event.getDispatcher(), configService, datapackService, contentPolicyService);
+        DmCommand.register(
+                event.getDispatcher(),
+                event.getBuildContext(),
+                configService,
+                datapackService,
+                contentPolicyService
+        );
     }
 }

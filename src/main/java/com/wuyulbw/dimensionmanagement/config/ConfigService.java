@@ -48,6 +48,7 @@ public final class ConfigService {
 
     public void enterSafeMode(String reason) {
         safeMode = true;
+        RuntimeProfileService.setSafeMode(true);
         LOGGER.error("维度配置进入安全模式: {}", reason);
     }
 
@@ -186,6 +187,7 @@ public final class ConfigService {
         if (loaded.hasErrors()) {
             // 加载失败不替换当前配置 避免半成品生效
             safeMode = true;
+            RuntimeProfileService.setSafeMode(true);
             logErrors("维度配置重载失败", loaded);
             if (hasSuccessfulLoad) {
                 LOGGER.warn("维度配置重载失败 保留上一份成功配置 共 {} 个维度", result.dimensions().size());
@@ -198,6 +200,7 @@ public final class ConfigService {
         }
         result = loaded;
         safeMode = false;
+        RuntimeProfileService.setSafeMode(false);
         hasSuccessfulLoad = true;
         RuntimeProfileService.apply(result);
         LOGGER.info("维度配置加载完成 共 {} 个维度", loaded.dimensions().size());
@@ -206,6 +209,7 @@ public final class ConfigService {
 
     private DimensionConfigLoader.LoadResult applyFailure(DimensionConfigLoader.LoadResult loaded) {
         safeMode = true;
+        RuntimeProfileService.setSafeMode(true);
         logErrors("维度配置生成失败", loaded);
         if (!hasSuccessfulLoad) {
             result = emptyResult(loaded);
@@ -219,6 +223,7 @@ public final class ConfigService {
         if (loaded.hasErrors()) {
             result = emptyResult(loaded);
             safeMode = true;
+            RuntimeProfileService.setSafeMode(true);
             hasSuccessfulLoad = false;
             logErrors("维度配置首次加载失败", loaded);
             LOGGER.warn("维度配置进入安全模式 未信任半成品配置 内容策略默认拒绝");
@@ -227,6 +232,7 @@ public final class ConfigService {
         }
         result = loaded;
         safeMode = false;
+        RuntimeProfileService.setSafeMode(false);
         hasSuccessfulLoad = true;
         RuntimeProfileService.apply(result);
         LOGGER.info("维度配置加载完成 共 {} 个维度", loaded.dimensions().size());

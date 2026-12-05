@@ -34,6 +34,8 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.dimension.LevelStem;
+import net.minecraft.world.level.levelgen.WorldDimensions;
+import net.minecraft.world.level.levelgen.presets.WorldPreset;
 
 public final class DatapackGenerator {
     public static final String PACK_NAME = "dimensionmanagement";
@@ -140,6 +142,40 @@ public final class DatapackGenerator {
             Validator validator
     ) {
         JsonObject generator = config.generator();
+        JsonObject dimensionType = config.dimensionType();
+        LevelStem presetStem = null;
+        if (config.worldPreset() != null
+                && !config.worldPreset().isBlank()
+                && (generator == null
+                    || !hasString(generator, "type")
+                    || dimensionType == null
+                    || dimensionType.size() == 0)) {
+            presetStem = resolvePresetStem(config, registries);
+            if (presetStem == null) {
+                errors.add(config.id() + ": world_preset 找不到可用模板 " + config.worldPreset());
+            }
+        }
+        if (presetStem != null) {
+            boolean changed = false;
+            if (generator == null || !hasString(generator, "type")) {
+                generator = encodeGenerator(config, presetStem, registries, errors);
+                if (generator == null) {
+                    return null;
+                }
+                changed = true;
+            }
+            if (dimensionType == null || dimensionType.size() == 0) {
+                dimensionType = encodeDimensionType(config, presetStem, registries, errors);
+                if (dimensionType == null) {
+                    return null;
+                }
+                changed = true;
+            }
+            if (changed) {
+                config = copyWithGeneratorAndType(config, generator, dimensionType);
+            }
+        }
+
         if (generator == null || !hasString(generator, "type")) {
             errors.add(config.id() + ": generator 缺少 type");
             return null;
@@ -218,6 +254,98 @@ public final class DatapackGenerator {
         return value.equals("minecraft:overworld")
                 || value.equals("minecraft:the_nether")
                 || value.equals("minecraft:the_end");
+    }
+
+    private static LevelStem resolvePresetStem(
+            DimensionConfig config,
+            HolderLookup.Provider registries
+    ) {
+        Identifier presetId = Identifier.tryParse(config.worldPreset().trim());
+        if (presetId == null) {
+            return null;
+        }
+        Optional<? extends HolderLookup.RegistryLookup<WorldPreset>> lookup =
+                registries.lookup(Registries.WORLD_PRESET);
+        if (lookup.isEmpty()) {
+            return null;
+        }
+        ResourceKey<WorldPreset> key = ResourceKey.create(Registries.WORLD_PRESET, presetId);
+        Optional<? extends Holder<WorldPreset>> holder = lookup.get().get(key);
+        if (holder.isEmpty()) {
+            return null;
+        }
+        WorldPreset preset = holder.get().value();
+        WorldDimensions dimensions = preset.createWorldDimensions();
+        return dimensions.get(ResourceKey.create(Registries.LEVEL_STEM, config.id()))
+                .orElseGet(() -> preset.overworld().orElse(null));
+    }
+
+    private static JsonObject encodeGenerator(
+            DimensionConfig config,
+            LevelStem stem,
+            HolderLookup.Provider registries,
+            List<String> errors
+    ) {
+        RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, registries);
+        Optional<JsonElement> encoded = ChunkGenerator.CODEC
+                .encodeStart(ops, stem.generator())
+                .result();
+        if (encoded.isEmpty() || !encoded.get().isJsonObject()) {
+            errors.add(config.id() + ": world_preset 生成器编码失败");
+            return null;
+        }
+        return encoded.get().getAsJsonObject();
+    }
+
+    private static JsonObject encodeDimensionType(
+            DimensionConfig config,
+            LevelStem stem,
+            HolderLookup.Provider registries,
+            List<String> errors
+    ) {
+        Optional<ResourceKey<DimensionType>> key = stem.type().unwrapKey();
+        if (key.isPresent()) {
+            JsonObject type = new JsonObject();
+            type.addProperty("mode", "existing");
+            type.addProperty("id", key.get().identifier().toString());
+            return type;
+        }
+
+        RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, registries);
+        Optional<JsonElement> encoded = DimensionType.DIRECT_CODEC
+                .encodeStart(ops, stem.type().value())
+                .result();
+        if (encoded.isEmpty() || !encoded.get().isJsonObject()) {
+            errors.add(config.id() + ": world_preset 维度类型编码失败");
+            return null;
+        }
+        JsonObject type = new JsonObject();
+        type.addProperty("mode", "raw");
+        type.add("raw", encoded.get());
+        return type;
+    }
+
+    private static DimensionConfig copyWithGeneratorAndType(
+            DimensionConfig config,
+            JsonObject generator,
+            JsonObject dimensionType
+    ) {
+        return new DimensionConfig(
+                config.id(),
+                config.enabled(),
+                config.source(),
+                config.override(),
+                config.structures(),
+                config.worldPreset(),
+                dimensionType.deepCopy(),
+                generator.deepCopy(),
+                config.seed(),
+                config.rules(),
+                config.content(),
+                config.isolation(),
+                config.travel(),
+                config.sourceFile()
+        );
     }
 
     private static TypeResult prepareDimensionType(

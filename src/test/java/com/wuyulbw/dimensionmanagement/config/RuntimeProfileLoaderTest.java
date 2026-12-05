@@ -31,6 +31,7 @@ class RuntimeProfileLoaderTest {
                       "source": "managed",
                       "override": false,
                       "structures": false,
+                      "world_preset": "minecraft:normal",
                       "dimension_type": { "mode": "existing", "id": "minecraft:overworld" },
                       "generator": {
                         "type": "minecraft:noise",
@@ -65,6 +66,7 @@ class RuntimeProfileLoaderTest {
         DimensionConfig sky = result.dimensions().get(Identifier.parse("testmod:sky"));
         assertNotNull(sky);
         assertFalse(sky.structures());
+        assertEquals("minecraft:normal", sky.worldPreset());
         assertEquals("123", sky.seed());
         assertEquals("managed", sky.source());
         assertEquals(ContentPolicy.Rule.DENY,

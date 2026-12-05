@@ -122,6 +122,7 @@ public final class DimensionConfigLoader {
         boolean enabled = optionalBoolean(json, "enabled", true, file, errors);
         String source = optionalString(json, "source", "managed");
         boolean override = optionalBoolean(json, "override", false, file, errors);
+        String worldPreset = optionalString(json, "world_preset", null);
         JsonObject dimensionType = objectOrEmpty(json, "dimension_type", file, errors);
         JsonObject generator = objectOrEmpty(json, "generator", file, errors);
         JsonObject rules = objectOrEmpty(json, "rules", file, errors);
@@ -135,6 +136,7 @@ public final class DimensionConfigLoader {
                 enabled,
                 source,
                 override,
+                worldPreset,
                 dimensionType,
                 generator,
                 seed,

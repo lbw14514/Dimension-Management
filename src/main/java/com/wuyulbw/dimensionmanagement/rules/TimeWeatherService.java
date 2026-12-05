@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.wuyulbw.dimensionmanagement.config.ConfigService;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
+import com.wuyulbw.dimensionmanagement.runtime.RuntimeProfileService;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.resources.Identifier;
@@ -27,6 +28,9 @@ public final class TimeWeatherService {
     }
 
     private void onLevelTick(LevelTickEvent.Post event) {
+        if (RuntimeProfileService.isSafeMode()) {
+            return;
+        }
         if (!(event.getLevel() instanceof ServerLevel level)) {
             return;
         }

@@ -87,6 +87,9 @@ public final class RuntimeProfileWriter {
         dimension.addProperty("source", config.source());
         dimension.addProperty("override", config.override());
         dimension.addProperty("structures", structures);
+        if (config.worldPreset() != null && !config.worldPreset().isBlank()) {
+            dimension.addProperty("world_preset", config.worldPreset());
+        }
         dimension.add("dimension_type", config.dimensionType().deepCopy());
         dimension.add("generator", config.generator().deepCopy());
         if (config.seed() == null) {

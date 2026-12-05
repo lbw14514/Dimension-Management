@@ -3,6 +3,7 @@ package com.wuyulbw.dimensionmanagement.rules;
 import com.google.gson.JsonElement;
 import com.wuyulbw.dimensionmanagement.config.ConfigService;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
+import com.wuyulbw.dimensionmanagement.runtime.RuntimeProfileService;
 import java.util.Locale;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
@@ -34,6 +35,9 @@ public final class DimensionModeService {
     }
 
     private void apply(ServerPlayer player) {
+        if (RuntimeProfileService.isSafeMode()) {
+            return;
+        }
         DimensionConfig config = configService.result().dimensions().get(
                 player.level().dimension().identifier()
         );

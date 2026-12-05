@@ -2,9 +2,12 @@ package com.wuyulbw.dimensionmanagement.command;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.wuyulbw.dimensionmanagement.audit.QuarantineAuditLog;
 import com.wuyulbw.dimensionmanagement.catalog.DimensionCatalog;
 import com.wuyulbw.dimensionmanagement.catalog.DimensionSummary;
 import com.wuyulbw.dimensionmanagement.compat.CompatibilityCatalog;
@@ -14,7 +17,10 @@ import com.wuyulbw.dimensionmanagement.config.DimensionConfigLoader;
 import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
 import com.wuyulbw.dimensionmanagement.datapack.DatapackGenerator;
 import com.wuyulbw.dimensionmanagement.datapack.DatapackService;
+import com.wuyulbw.dimensionmanagement.network.QuarantineNetwork;
+import com.wuyulbw.dimensionmanagement.quarantine.QuarantineActions;
 import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
+import com.wuyulbw.dimensionmanagement.rules.DimensionRulesService;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -22,19 +28,30 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.ResourceArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permission;
 import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.world.entity.Relative;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.neoforged.fml.ModList;
 
 public final class DmCommand {
@@ -47,6 +64,7 @@ public final class DmCommand {
 
     public static void register(
             CommandDispatcher<CommandSourceStack> dispatcher,
+            CommandBuildContext buildContext,
             ConfigService configService,
             DatapackService datapackService,
             ContentPolicyService contentPolicyService
@@ -56,12 +74,36 @@ public final class DmCommand {
                         new Permission.HasCommandLevel(PermissionLevel.byId(2))))
                 .then(Commands.literal("list").executes(context -> list(context)))
                 .then(Commands.literal("validate").executes(context -> validate(context, configService)))
+                .then(Commands.literal("audit")
+                        .executes(context -> audit(context, 20))
+                        .then(Commands.argument("limit", IntegerArgumentType.integer(1, 200))
+                                .executes(context -> audit(
+                                        context,
+                                        IntegerArgumentType.getInteger(context, "limit")
+                                ))))
+                .then(Commands.literal("reload").executes(context -> reload(context, configService)))
+                .then(Commands.literal("tp")
+                        .then(Commands.argument("player", EntityArgument.player())
+                                .then(Commands.argument(
+                                                "dimension",
+                                                ResourceArgument.resource(buildContext, Registries.DIMENSION)
+                                        )
+                                        .executes(context -> teleport(context, false))
+                                        .then(Commands.argument("x", DoubleArgumentType.doubleArg())
+                                                .then(Commands.argument("y", DoubleArgumentType.doubleArg())
+                                                        .then(Commands.argument("z", DoubleArgumentType.doubleArg())
+                                                                .executes(context -> teleport(context, true))))))))
+                .then(Commands.literal("safe-mode")
+                        .executes(context -> safeModeStatus(context, configService))
+                        .then(Commands.literal("on").executes(context -> safeModeOn(context, configService)))
+                        .then(Commands.literal("off").executes(context -> safeModeOff(context, configService))))
                 .then(Commands.literal("build").executes(context -> build(context, datapackService)))
                 .then(Commands.literal("dump").executes(context -> dump(context, configService)))
                 .then(Commands.literal("export").executes(context -> export(context, configService)))
                 .then(Commands.literal("weather").executes(context -> weather(context, configService)))
                 .then(Commands.literal("compat").executes(context -> compat(context)))
                 .then(Commands.literal("quarantine")
+                        .then(Commands.literal("gui").executes(context -> quarantineGui(context)))
                         .then(Commands.literal("menu")
                                 .executes(context -> quarantineMenu(context, 1))
                                 .then(Commands.argument("page", IntegerArgumentType.integer(1))
@@ -120,6 +162,156 @@ public final class DmCommand {
                 () -> Component.literal("配置校验通过，共 " + result.dimensions().size() + " 个维度"),
                 false
         );
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int audit(CommandContext<CommandSourceStack> context, int limit) {
+        CommandSourceStack source = context.getSource();
+        List<String> lines = QuarantineAuditLog.recent(source.getServer(), limit);
+        source.sendSuccess(
+                () -> Component.literal("暂存区审计日志").withStyle(ChatFormatting.GOLD),
+                false
+        );
+        if (lines.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("审计日志为空"), false);
+            return Command.SINGLE_SUCCESS;
+        }
+        for (String line : lines) {
+            source.sendSuccess(() -> Component.literal(line), false);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int reload(CommandContext<CommandSourceStack> context, ConfigService configService) {
+        CommandSourceStack source = context.getSource();
+        MinecraftServer server = source.getServer();
+        DimensionConfigLoader.LoadResult result = configService.reload(server);
+        if (result.hasErrors()) {
+            source.sendFailure(Component.literal("重载失败，共 " + result.errors().size() + " 个错误"));
+            for (String error : result.errors()) {
+                source.sendFailure(Component.literal(error));
+            }
+            return 0;
+        }
+        List<String> invalid = configService.validateKnownContentIds(server);
+        if (!invalid.isEmpty()) {
+            configService.enterSafeMode("重载时内容 ID 校验失败");
+            for (String error : invalid) {
+                source.sendFailure(Component.literal(error));
+            }
+            return 0;
+        }
+        DimensionRulesService.reload(server, result);
+        source.sendSuccess(
+                () -> Component.literal(
+                        "已重载 " + result.dimensions().size()
+                                + " 个维度；世界生成改动仍需 /dm build 和重启"
+                ),
+                true
+        );
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int teleport(
+            CommandContext<CommandSourceStack> context,
+            boolean withCoordinates
+    ) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer target = EntityArgument.getPlayer(context, "player");
+        Holder.Reference<Level> holder = ResourceArgument.getResource(
+                context,
+                "dimension",
+                Registries.DIMENSION
+        );
+        ServerLevel level = source.getServer().getLevel(holder.key());
+        if (level == null) {
+            source.sendFailure(Component.literal("维度未加载: " + holder.key().identifier()));
+            return 0;
+        }
+
+        double x;
+        double y;
+        double z;
+        if (withCoordinates) {
+            x = DoubleArgumentType.getDouble(context, "x");
+            y = DoubleArgumentType.getDouble(context, "y");
+            z = DoubleArgumentType.getDouble(context, "z");
+        } else {
+            BlockPos spawn = level.getLevelData().getRespawnData().pos();
+            x = spawn.getX() + 0.5;
+            y = spawn.getY();
+            z = spawn.getZ() + 0.5;
+        }
+
+        if (!target.teleportTo(
+                level,
+                x,
+                y,
+                z,
+                Set.<Relative>of(),
+                target.getYRot(),
+                target.getXRot(),
+                true
+        )) {
+            source.sendFailure(Component.literal("传送失败"));
+            return 0;
+        }
+        source.sendSuccess(
+                () -> Component.literal(
+                        "已传送 " + target.getName().getString()
+                                + " 到 " + holder.key().identifier()
+                                + " (" + x + ", " + y + ", " + z + ")"
+                ),
+                true
+        );
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int safeModeStatus(CommandContext<CommandSourceStack> context, ConfigService configService) {
+        boolean enabled = configService.isSafeMode();
+        context.getSource().sendSuccess(
+                () -> Component.literal("安全模式: " + (enabled ? "开启" : "关闭")),
+                false
+        );
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int safeModeOn(CommandContext<CommandSourceStack> context, ConfigService configService) {
+        configService.enterSafeMode("命令开启");
+        context.getSource().sendSuccess(
+                () -> Component.literal("已开启安全模式"),
+                true
+        );
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int safeModeOff(CommandContext<CommandSourceStack> context, ConfigService configService) {
+        CommandSourceStack source = context.getSource();
+        MinecraftServer server = source.getServer();
+        DimensionConfigLoader.LoadResult result = configService.reload(server);
+        if (result.hasErrors()) {
+            source.sendFailure(Component.literal("仍无法退出安全模式，共 " + result.errors().size() + " 个错误"));
+            for (String error : result.errors()) {
+                source.sendFailure(Component.literal(error));
+            }
+            return 0;
+        }
+        List<String> invalid = configService.validateKnownContentIds(server);
+        if (!invalid.isEmpty()) {
+            configService.enterSafeMode("内容 ID 校验失败");
+            for (String error : invalid) {
+                source.sendFailure(Component.literal(error));
+            }
+            return 0;
+        }
+        DimensionRulesService.reload(server, result);
+        source.sendSuccess(() -> Component.literal("已关闭安全模式"), true);
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private static int quarantineGui(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        QuarantineNetwork.open(player, "");
         return Command.SINGLE_SUCCESS;
     }
 
@@ -381,10 +573,21 @@ public final class DmCommand {
             return 0;
         }
         boolean adminClaim = claim && !entry.player().equals(target.getUUID());
-        source.sendSuccess(
-                () -> Component.literal((adminClaim ? "管理员已领取 " : "已返还 ")
-                        + moved + " 件物品给 " + target.getName().getString()),
-                false
+        String message = (adminClaim ? "管理员已领取 " : "已返还 ")
+                + moved + " 件物品给 " + target.getName().getString();
+        source.sendSuccess(() -> Component.literal(message), false);
+        UUID actorId = source.getEntity() instanceof ServerPlayer player
+                ? player.getUUID()
+                : new UUID(0, 0);
+        QuarantineAuditLog.log(
+                server,
+                source.getTextName(),
+                actorId,
+                claim ? (adminClaim ? "admin_claim" : "claim") : "return",
+                entry,
+                target.getName().getString(),
+                moved,
+                message
         );
         return Command.SINGLE_SUCCESS;
     }
@@ -394,13 +597,30 @@ public final class DmCommand {
     }
 
     private static int destroyQuarantine(CommandContext<CommandSourceStack> context) {
+        CommandSourceStack source = context.getSource();
         String id = StringArgumentType.getString(context, "id");
-        QuarantineStore store = QuarantineStore.get(context.getSource().getServer());
-        if (store.remove(id) == null) {
-            context.getSource().sendFailure(Component.literal("找不到暂存条目 " + id));
+        MinecraftServer server = source.getServer();
+        QuarantineStore store = QuarantineStore.get(server);
+        QuarantineStore.Entry entry = store.find(id);
+        if (entry == null || store.remove(id) == null) {
+            source.sendFailure(Component.literal("找不到暂存条目 " + id));
             return 0;
         }
-        context.getSource().sendSuccess(() -> Component.literal("已销毁暂存条目 " + id), false);
+        String message = "已销毁暂存条目 " + id;
+        source.sendSuccess(() -> Component.literal(message), false);
+        UUID actorId = source.getEntity() instanceof ServerPlayer player
+                ? player.getUUID()
+                : new UUID(0, 0);
+        QuarantineAuditLog.log(
+                server,
+                source.getTextName(),
+                actorId,
+                "destroy",
+                entry,
+                "",
+                0,
+                message
+        );
         return Command.SINGLE_SUCCESS;
     }
 

@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.wuyulbw.dimensionmanagement.DimensionManagement;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfigLoader;
+import com.wuyulbw.dimensionmanagement.runtime.RuntimeProfileService;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -69,10 +70,16 @@ public final class DimensionRulesService {
     }
 
     public static GameRules rulesFor(Identifier dimension) {
+        if (RuntimeProfileService.isSafeMode()) {
+            return null;
+        }
         return rules.get(dimension);
     }
 
     public static Difficulty difficultyFor(Identifier dimension) {
+        if (RuntimeProfileService.isSafeMode()) {
+            return null;
+        }
         return difficulties.get(dimension);
     }
 
