@@ -174,6 +174,21 @@ bool ConfigStore::load() {
                 }
             }
         }
+
+        if (const auto gamerulesIt = server.find("gamerules");
+                gamerulesIt != server.end() && gamerulesIt->is_array()) {
+            for (const auto& gameruleJson : *gamerulesIt) {
+                if (!gameruleJson.is_object()) {
+                    continue;
+                }
+                GameruleInfo gamerule;
+                gamerule.id = stringValue(gameruleJson, "id");
+                gamerule.type = stringValue(gameruleJson, "type");
+                if (!gamerule.id.empty()) {
+                    environment_.gamerules.push_back(std::move(gamerule));
+                }
+            }
+        }
     }
 
     if (const auto defaultsIt = root_.find("defaults"); defaultsIt != root_.end() && defaultsIt->is_object()) {

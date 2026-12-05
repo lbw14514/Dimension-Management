@@ -8,7 +8,7 @@
 
 1. 服务端先启动一次，mod 生成 `config/dimension-management/runtime-dimensions.json`。
 2. 用这个界面打开文件。
-3. 逐维度改开关、来源、种子、维度类型、生成器设置和生物群系预设。
+3. 逐维度改开关、来源、种子、维度类型、生成器设置、生物群系预设，以及规则/难度。
 4. 保存，把文件放回服务端同一个位置。
 5. 重启服务端，mod 读取文件并生成数据包。
 
@@ -18,6 +18,8 @@
 - 维度列表、新建维度、删除维度
 - 逐维度开关：启用、结构生成
 - 逐维度字段：来源、种子、维度类型模式、维度类型 ID/preset、生成器设置、生物群系预设
+- 规则/难度窗口：难度、游戏模式、刷怪开关、时间、天气、清理模式、游戏规则列表
+- 游戏规则从 `server.gamerules` 下拉选择，支持布尔和整数
 - 维度类型、生成器设置、生物群系预设从服务端环境下拉选择，也可以手输
 - 保存时保留 `server`、`defaults` 和未知字段
 
@@ -68,7 +70,8 @@ ctest --test-dir build -C Release --output-on-failure
     "noise_settings": [],
     "biome_presets": [],
     "world_presets": [],
-    "existing_dimensions": []
+    "existing_dimensions": [],
+    "gamerules": []
   },
   "defaults": {
     "content": { "default": "deny" }
@@ -87,7 +90,15 @@ ctest --test-dir build -C Release --output-on-failure
         "biome_source": { "type": "minecraft:multi_noise", "preset": "minecraft:overworld" }
       },
       "seed": null,
-      "rules": {},
+      "rules": {
+        "difficulty": "hard",
+        "game_mode": "creative",
+        "spawn": { "monsters": false, "animals": true },
+        "time": 6000,
+        "weather": "clear",
+        "cleanup": "remove",
+        "gamerules": { "minecraft:keep_inventory": true }
+      },
       "content": { "default": "deny" },
       "isolation": {},
       "travel": {}
@@ -105,6 +116,20 @@ ctest --test-dir build -C Release --output-on-failure
 - `dimension_type.mode`：`existing` 用 `id`，`preset` 用 `preset`，`raw` 直接保留原对象。
 - `server` 段由 mod 在服务端重启时刷新，界面不要依赖这里的修改。
 - 单文件损坏时服务端进入安全模式，不会覆盖原文件。
+
+## 规则/难度
+
+选中维度后点 `规则/难度`：
+
+- 难度：继承、和平、简单、普通、困难。
+- 游戏模式：继承、生存、创造、冒险、旁观；服务端在登录和切维度时应用。
+- 刷怪：怪物、动物、巡逻队、幻翼、流浪商人。勾选=开，取消=关，半选=继承。
+- 时间：继承、白天、中午、日落、夜晚、午夜、自定义；自定义填 0-24000。时间跟随维度默认时钟。
+- 天气：继承、晴朗、下雨、雷暴。
+- 清理：remove、keep、off。remove 只清内容策略显式拒绝的方块和实体。
+- 游戏规则：从 `server.gamerules` 选规则 ID，填值后添加/更新；选中列表行可以改值或删除。布尔规则填 true/false，整数规则填整数。
+
+规则改完点确定，回到主界面再点保存才会写入单文件。`server.gamerules` 由 mod 在服务端启动时刷新，界面里的环境列表只读。
 
 ## 依赖
 

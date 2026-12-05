@@ -20,6 +20,11 @@ struct ExistingDimension {
     bool loaded = false;
 };
 
+struct GameruleInfo {
+    std::string id;
+    std::string type;
+};
+
 struct ServerEnvironment {
     std::string minecraftVersion;
     std::string neoforgeVersion;
@@ -29,6 +34,7 @@ struct ServerEnvironment {
     std::vector<std::string> biomePresets;
     std::vector<std::string> worldPresets;
     std::vector<ExistingDimension> existingDimensions;
+    std::vector<GameruleInfo> gamerules;
 };
 
 struct DimensionEntry {

@@ -39,6 +39,7 @@ private:
     void onReload();
     void onNewDimension();
     void onDeleteDimension();
+    void onEditRules();
     void showEnvironment();
     void updateTitle();
     void setStatus(const std::wstring& text, bool error = false);
@@ -75,6 +76,7 @@ private:
     HWND newButton_ = nullptr;
     HWND deleteButton_ = nullptr;
     HWND environmentButton_ = nullptr;
+    HWND rulesButton_ = nullptr;
     HWND statusText_ = nullptr;
 
     HFONT font_ = nullptr;

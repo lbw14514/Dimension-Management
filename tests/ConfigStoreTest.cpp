@@ -56,6 +56,10 @@ const char* kProfile = R"({
     "world_presets": [ "minecraft:normal" ],
     "existing_dimensions": [
       { "id": "minecraft:overworld", "dimension_type": "minecraft:overworld", "loaded": true }
+    ],
+    "gamerules": [
+      { "id": "minecraft:keep_inventory", "type": "bool" },
+      { "id": "minecraft:random_tick_speed", "type": "int" }
     ]
   },
   "defaults": { "content": { "default": "deny" } },
@@ -106,6 +110,9 @@ int main() {
         expect(environment.noiseSettings.size() == 2, "reads noise settings");
         expect(environment.biomePresets.size() == 1, "reads biome presets");
         expect(environment.existingDimensions.size() == 1, "reads existing dimensions");
+        expect(environment.gamerules.size() == 2, "reads gamerules");
+        expect(environment.gamerules[0].id == "minecraft:keep_inventory", "reads gamerule id");
+        expect(environment.gamerules[0].type == "bool", "reads gamerule type");
 
         expect(store.dimensions().size() == 2, "reads two dimensions");
         const auto* sky = find(store, "dimensionmanagement:sky");

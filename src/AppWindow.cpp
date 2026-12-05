@@ -8,6 +8,7 @@
 #include <sstream>
 #include <string_view>
 
+#include "RulesWindow.h"
 #include "Utf8.h"
 
 namespace dmui {
@@ -36,6 +37,7 @@ enum ControlId : int {
     ID_TYPE = 1014,
     ID_GENERATOR = 1015,
     ID_BIOME = 1016,
+    ID_RULES = 1017,
 };
 
 using json = ConfigStore::json;
@@ -253,6 +255,11 @@ LRESULT AppWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
                 case ID_ENVIRONMENT:
                     if (code == BN_CLICKED) {
                         showEnvironment();
+                    }
+                    break;
+                case ID_RULES:
+                    if (code == BN_CLICKED) {
+                        onEditRules();
                     }
                     break;
                 case ID_ENABLED:
@@ -504,6 +511,11 @@ void AppWindow::createControls() {
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_ENVIRONMENT), instance_, nullptr
     );
+    rulesButton_ = CreateWindowExW(
+            0, L"BUTTON", L"规则/难度",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_RULES), instance_, nullptr
+    );
     statusText_ = CreateWindowExW(
             0, L"STATIC", L"",
             WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE,
@@ -515,7 +527,7 @@ void AppWindow::createControls() {
             idLabel_, idEdit_, sourceLabel_, sourceCombo_, enabledCheck_, structuresCheck_,
             seedLabel_, seedEdit_, typeModeLabel_, typeModeCombo_, typeLabel_, typeCombo_,
             generatorLabel_, generatorCombo_, biomeLabel_, biomeCombo_,
-            newButton_, deleteButton_, environmentButton_, statusText_,
+            newButton_, deleteButton_, environmentButton_, rulesButton_, statusText_,
     };
     for (HWND control : controls) {
         applyFont(control);
@@ -590,6 +602,7 @@ void AppWindow::layoutControls() {
     MoveWindow(newButton_, kMargin, y, 100, 26, TRUE);
     MoveWindow(deleteButton_, kMargin + 108, y, 100, 26, TRUE);
     MoveWindow(environmentButton_, kMargin + 216, y, 100, 26, TRUE);
+    MoveWindow(rulesButton_, kMargin + 324, y, 100, 26, TRUE);
 
     MoveWindow(statusText_, kMargin, statusY, width - 2 * kMargin, 20, TRUE);
 }
@@ -1020,6 +1033,33 @@ void AppWindow::onDeleteDimension() {
     setStatus(L"已删除 " + id + L"，点保存写入文件", false);
 }
 
+void AppWindow::onEditRules() {
+    if (store_ == nullptr || currentIndex_ < 0) {
+        return;
+    }
+    if (!commitDetail()) {
+        return;
+    }
+    DimensionEntry* entry = currentEntry();
+    if (entry == nullptr) {
+        return;
+    }
+    json rules = json::object();
+    const auto rulesIt = entry->config.find("rules");
+    if (rulesIt != entry->config.end() && rulesIt->is_object()) {
+        rules = *rulesIt;
+    }
+    const std::string selectedId = entry->id();
+    if (!RulesWindow::edit(hwnd_, store_->environment(), rules)) {
+        return;
+    }
+    entry->config["rules"] = rules;
+    dirty_ = true;
+    populateList();
+    selectById(selectedId);
+    setStatus(L"规则已更新，点保存写入文件", false);
+}
+
 void AppWindow::showEnvironment() {
     if (store_ == nullptr) {
         setStatus(L"请先打开 runtime-dimensions.json", true);
@@ -1034,11 +1074,20 @@ void AppWindow::showEnvironment() {
     out << L"噪声设置: " << environment.noiseSettings.size() << L"\n";
     out << L"群系预设: " << environment.biomePresets.size() << L"\n";
     out << L"世界预设: " << environment.worldPresets.size() << L"\n";
-    out << L"已有维度: " << environment.existingDimensions.size() << L"\n\n";
+    out << L"已有维度: " << environment.existingDimensions.size() << L"\n";
+    out << L"游戏规则: " << environment.gamerules.size() << L"\n\n";
     out << L"维度类型列表:\n" << join(environment.dimensionTypes, 20) << L"\n\n";
     out << L"噪声设置列表:\n" << join(environment.noiseSettings, 20) << L"\n\n";
     out << L"群系预设列表:\n" << join(environment.biomePresets, 20) << L"\n\n";
-    out << L"模组列表:\n";
+    out << L"游戏规则列表:\n";
+    for (size_t index = 0; index < environment.gamerules.size() && index < 20; ++index) {
+        out << utf8ToWide(environment.gamerules[index].id)
+            << L" (" << utf8ToWide(environment.gamerules[index].type) << L")\n";
+    }
+    if (environment.gamerules.size() > 20) {
+        out << L"...\n";
+    }
+    out << L"\n模组列表:\n";
     for (size_t index = 0; index < environment.mods.size() && index < 40; ++index) {
         const ModEntry& mod = environment.mods[index];
         out << utf8ToWide(mod.id) << L" " << utf8ToWide(mod.version) << L"\n";
