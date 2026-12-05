@@ -34,6 +34,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.ClickEvent;
@@ -82,7 +83,7 @@ public final class DmCommand {
                 .then(Commands.literal("reload").executes(context -> reload(context, configService)))
                 .then(Commands.literal("tp")
                         .then(Commands.argument("player", EntityArgument.player())
-                                .then(Commands.argument("dimension", StringArgumentType.string())
+                                .then(Commands.argument("dimension", IdentifierArgument.id())
                                         .suggests((context, builder) -> {
                                             context.getSource().getServer().getAllLevels().forEach(level ->
                                                     builder.suggest(level.dimension().identifier().toString()));
@@ -95,7 +96,7 @@ public final class DmCommand {
                                                                 .executes(context -> teleport(context, true))))))))
                 .then(Commands.literal("debug")
                         .then(Commands.literal("tp")
-                                .then(Commands.argument("dimension", StringArgumentType.string())
+                                .then(Commands.argument("dimension", IdentifierArgument.id())
                                         .suggests((context, builder) -> {
                                             context.getSource().getServer().getAllLevels().forEach(level ->
                                                     builder.suggest(level.dimension().identifier().toString()));
@@ -254,12 +255,7 @@ public final class DmCommand {
             boolean withCoordinates
     ) {
         CommandSourceStack source = context.getSource();
-        String rawDimension = StringArgumentType.getString(context, "dimension");
-        Identifier dimensionId = Identifier.tryParse(rawDimension);
-        if (dimensionId == null) {
-            source.sendFailure(Component.literal("无效维度 ID: " + rawDimension));
-            return 0;
-        }
+        Identifier dimensionId = IdentifierArgument.getId(context, "dimension");
         ResourceKey<Level> dimensionKey = ResourceKey.create(Registries.DIMENSION, dimensionId);
         ServerLevel level = source.getServer().getLevel(dimensionKey);
         if (level == null) {
