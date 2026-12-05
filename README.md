@@ -47,7 +47,8 @@
 - 主动清理删除显式拒绝的钻石块，保留未显式拒绝的石头，箱子里的物品进入系统暂存区
 - 未知物品写入 WARN 日志并去重
 - `ServerLevelWeatherMixin` 应用成功
-- 未做玩家游戏模式、动物生成、模组嵌套容器、宠物/坐骑背包和末影箱的实机验证；箱子顶层物品隔离和主动清理已实测
+- CuriosCrashStore 单测覆盖跨维度 sidecar 读写、保留其他维度、缺文件和坏文件回退
+- 未做玩家游戏模式、动物生成、模组嵌套容器、宠物/坐骑背包、末影箱和 Curios 的实机验证；箱子顶层物品隔离和主动清理已实测
 - 未做玩家切维度状态、Waystones 菜单和传送、FTB、Curios 运行验证
 - 未做外部 C++ 界面的真实鼠标操作验证
 
@@ -96,6 +97,7 @@
 | 传送 | Waystones 选择器过滤和服务端拦截已兼容；命令和传送门规划 | M1 部分实现 |
 | 数据隔离 | 26.1 原生逐维度区块、实体、POI、SavedData | 原生支持 |
 | 玩家状态隔离 | 背包、末影箱、Curios、经验、生命、饥饿、药水效果逐维度隔离；末影箱按维度独立存储并在恢复/打开时过滤 | 已实现 |
+| Curios 崩溃恢复 | 每次保存写世界目录 sidecar NBT，登录优先读 sidecar，1 秒同步 | 已实现，未实机验证 |
 
 ## 不能做什么
 
@@ -464,6 +466,7 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - `InventoryStateStore` 和 `InventoryIsolationService` 用玩家 attachment 做逐维度背包
 - `PlayerVitalsStore` 和 `PlayerVitalsService` 做逐维度经验、生命、饥饿和药水效果
 - `CuriosCompat` 和 `CuriosStateStore` 做逐维度 Curios 饰品栏
+- `CuriosCrashStore` 每 1 秒写世界目录 sidecar NBT，登录优先读 sidecar 做崩溃恢复
 - `FtbQuestsCompat` 不取消 `ClaimRewardEvent.GrantItem`，发放后下一 tick 清洗并转暂存区
 - `WaystonesCompat` 用选择菜单事件过滤目标，用 `WaystoneTeleportEvent.Before` 做服务端拦截
 - 暂存区命令：`list`、`listall`、`return`、`claim`、`destroy`
@@ -491,7 +494,7 @@ Waystones 不在时，模组不加载兼容类；命令传送和传送门策略�
 - `/gamerule` 命令仍写全局规则，逐维度规则只读配置。
 - 客户端难度显示仍可能是全局值。
 - 玩家切维度状态切换没有用真实客户端验证。
-- Curios 崩溃窗口仍依赖自动保存周期。
+- Curios 崩溃恢复最多回滚约 1 秒；sidecar 在 `<world>/dimension-management/curios/<uuid>.nbt`，未用 Curios 实机验证。
 - 单文件里的 `server` 段每次启动都会被 mod 刷新，UI 对 `server` 的改动不会保留。
 - 单文件损坏时进安全模式，不覆盖原文件；需要手动修或删除后重新迁移。
 - 结构开关只拦 `ChunkGenerator#createStructures`，不删除已有结构，也不拦模组绕过原版结构入口直接写的结构。
@@ -565,6 +568,7 @@ src/main/java/.../dimensionmanagement/
     EnderChestStore.java
     EnderChestService.java
     CuriosStateStore.java
+    CuriosCrashStore.java
     CuriosCompat.java
   compat/
     FtbQuestsCompat.java

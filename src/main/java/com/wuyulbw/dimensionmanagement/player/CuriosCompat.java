@@ -2,6 +2,7 @@ package com.wuyulbw.dimensionmanagement.player;
 
 import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
 import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
+import java.util.UUID;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
@@ -12,6 +13,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import top.theillusivec4.curios.api.CuriosApi;
 import top.theillusivec4.curios.api.type.capability.ICuriosItemHandler;
@@ -19,8 +21,8 @@ import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler;
 import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler;
 
 public final class CuriosCompat {
-    // 坑：崩溃可能回滚到上次周期保存，最长约 5 秒。
-    private static final int SAVE_INTERVAL_TICKS = 100;
+    // 每 1 秒同步一次 sidecar，崩溃最多回滚约 1 秒
+    private static final int SAVE_INTERVAL_TICKS = 20;
 
     private static ContentPolicyService policy;
 
@@ -35,6 +37,7 @@ public final class CuriosCompat {
         // 必须晚于附件复制，否则克隆事件里读到的还是复制前的空背包
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, CuriosCompat::onClone);
         NeoForge.EVENT_BUS.addListener(CuriosCompat::onServerTick);
+        NeoForge.EVENT_BUS.addListener(CuriosCompat::onServerStopping);
     }
 
     private static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
@@ -51,15 +54,15 @@ public final class CuriosCompat {
         }
         Identifier dimension = player.level().dimension().identifier();
         CuriosStateStore store = CuriosStateStore.get(server);
-        ListTag state = store.load(player.getUUID(), dimension);
+        ListTag state = loadState(server, player.getUUID(), dimension);
         if (state != null) {
             clear(handler);
             handler.loadInventory(state);
         }
         // 恢复后按当前维度清洗，存档里旧的被禁饰品不能继续生效
         sanitize(player, dimension, handler);
-        // 回写清洗后的状态，否则下次登录会重新加载同一批被禁饰品并重复暂存
-        save(store, player, dimension, handler);
+        // 鍥炲啓娓呮礂鍚庣殑鐘舵€侊紝鍚﹀垯涓嬫鐧诲綍浼氶噸鏂板姞杞藉悓涓€鎵硅绂侀グ鍝佸苟閲嶅鏆傚瓨
+        save(server, store, player, dimension, handler);
     }
 
     private static void onLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
@@ -87,9 +90,9 @@ public final class CuriosCompat {
         CuriosStateStore store = CuriosStateStore.get(server);
         Identifier from = event.getFrom().identifier();
         Identifier to = event.getTo().identifier();
-        save(store, player, from, handler);
+        save(server, store, player, from, handler);
         clear(handler);
-        applyOrInit(store, player, to, handler);
+        applyOrInit(server, store, player, to, handler);
     }
 
     private static void onClone(PlayerEvent.Clone event) {
@@ -109,9 +112,9 @@ public final class CuriosCompat {
         CuriosStateStore store = CuriosStateStore.get(server);
         Identifier from = original.level().dimension().identifier();
         Identifier to = player.level().dimension().identifier();
-        save(store, player, from, oldHandler);
+        save(server, store, player, from, oldHandler);
         clear(newHandler);
-        applyOrInit(store, player, to, newHandler);
+        applyOrInit(server, store, player, to, newHandler);
     }
 
     private static void onServerTick(ServerTickEvent.Post event) {
@@ -131,21 +134,52 @@ public final class CuriosCompat {
         }
         // 周期保存和退出前也扫描一次，避免绕过入口获得的被禁饰品一直挂在槽位
         sanitize(player, dimension, handler);
-        save(CuriosStateStore.get(server), player, dimension, handler);
+        save(server, CuriosStateStore.get(server), player, dimension, handler);
     }
 
-    private static void save(CuriosStateStore store, ServerPlayer player, Identifier dimension, ICuriosItemHandler handler) {
+    private static void onServerStopping(ServerStoppingEvent event) {
+        MinecraftServer server = event.getServer();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            saveCurrent(server, player, player.level().dimension().identifier());
+        }
+    }
+
+    private static void save(
+            MinecraftServer server,
+            CuriosStateStore store,
+            ServerPlayer player,
+            Identifier dimension,
+            ICuriosItemHandler handler
+    ) {
         store.save(player.getUUID(), dimension, handler.saveInventory(false));
+        ListTag merged = store.load(player.getUUID(), dimension);
+        if (merged != null) {
+            CuriosCrashStore.save(server, player.getUUID(), dimension, merged);
+        }
     }
 
-    private static void applyOrInit(CuriosStateStore store, ServerPlayer player, Identifier dimension, ICuriosItemHandler handler) {
-        ListTag state = store.load(player.getUUID(), dimension);
+    private static ListTag loadState(MinecraftServer server, UUID player, Identifier dimension) {
+        ListTag crash = CuriosCrashStore.load(server, player, dimension);
+        if (crash != null) {
+            return crash;
+        }
+        return CuriosStateStore.get(server).load(player, dimension);
+    }
+
+    private static void applyOrInit(
+            MinecraftServer server,
+            CuriosStateStore store,
+            ServerPlayer player,
+            Identifier dimension,
+            ICuriosItemHandler handler
+    ) {
+        ListTag state = loadState(server, player.getUUID(), dimension);
         if (state != null) {
             handler.loadInventory(state);
         }
         // 应用后清洗并回写，首次进入也落一份空状态，下一次保存不会继续引用旧条目
         sanitize(player, dimension, handler);
-        store.save(player.getUUID(), dimension, handler.saveInventory(false));
+        save(server, store, player, dimension, handler);
     }
 
     private static int sanitize(ServerPlayer player, Identifier dimension, ICuriosItemHandler handler) {
