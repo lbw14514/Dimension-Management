@@ -9,6 +9,9 @@ description='''
 统一管理原版和模组维度的生成、规则、内容策略和传送。
 '''
 
+[[mixins]]
+config="dimensionmanagement.mixins.json"
+
 [[dependencies.${mod_id}]]
     modId="neoforge"
     type="required"

@@ -12,7 +12,7 @@
 
 **作者** 雾雨卢本伟  
 **目标版本** Minecraft 26.1.2 / NeoForge 26.1.2.x / Java 25  
-**当前状态** 开发服务器基础实测通过：自定义维度加载、`/dm` 命令、安全模式；玩家交互和兼容模组未测
+**当前状态** 开发服务器实测通过：自定义维度、`/dm` 命令、逐维度游戏规则和难度、安全模式；玩家切维度状态切换未用真实客户端验证
 
 | 项目 | 状态 |
 |---|---|
@@ -32,7 +32,11 @@
 - `execute in dimensionmanagement:sky_test` 可以执行
 - `/dm list`、`/dm validate`、`/dm build` 正常
 - 写入不存在的方块 ID 后正确进入安全模式并跳过数据包生成
-- 未做玩家交互、FTB、Curios、Waystones 运行验证
+- 背包、玩家状态 attachment 注册后服务器正常启动
+- `execute in dimensionmanagement:sky_test run gamerule keep_inventory` 返回 true，主世界返回 false
+- `execute in dimensionmanagement:sky_test run gamerule spawn_monsters` 返回 false
+- `execute in dimensionmanagement:sky_test run difficulty` 返回 Hard
+- 未做玩家切维度状态、FTB、Curios、Waystones 运行验证
 
 ---
 
@@ -67,7 +71,7 @@
 | 逐维度种子 | 通过 `LevelStem.seedOverride` 或 `neoforge:seed_override` | 规划 |
 | 逐维度刷怪规则 | 怪物、动物、巡逻、幻翼、流浪商人 | 规划 |
 | 逐维度游戏模式 | 进入时继承、给默认值或强制设置 | 规划 |
-| 逐维度游戏规则 | 单独分支，JSON 配置加 GUI | 规划 |
+| 逐维度游戏规则 | 配置驱动，Mixin 接管 `ServerLevel#getGameRules` | M1 已实现，无 GUI |
 | 逐维度难度 | 单独分支，先做逻辑难度，再做原版难度重定向 | 规划 |
 | 内容策略 | 模组级默认加单条目覆盖，单条目优先，未知内容默认拒绝并记录 | M1 部分实现 |
 | 违禁物品隔离仓库 | 进入限制维度时暂存，离开后按规则返还，管理员可查看和领取 | M1 已实现，待验证 |
@@ -75,7 +79,7 @@
 | 主动清理 | 区块加载时清理违规方块和实体，作为兜底 | 规划 |
 | 传送 | 命令传送、传送门策略、Waystones 集成 | 规划 |
 | 数据隔离 | 26.1 原生逐维度区块、实体、POI、SavedData | 原生支持 |
-| 玩家状态隔离 | 末影箱和 Curios 已逐维度隔离；背包只清洗违禁物品，不隔离；生命、饥饿、药水效果后续 | M1 部分实现 |
+| 玩家状态隔离 | 背包、末影箱、Curios、经验、生命、饥饿、药水效果均已逐维度隔离 | M1 已实现 |
 
 ## 不能做什么
 
@@ -417,7 +421,7 @@ Waystones 不在时，模组自己提供命令传送和基础传送门策略。
 - 区块、实体、POI：天然隔离
 - 模组自定义逐维度 SavedData：可以隔离
 - 计分板、游戏规则、天气、部分时钟数据：仍然服务器级
-- 玩家状态：目前只有末影箱和 Curios 逐维度隔离，背包只清洗违禁物品，生命、饥饿、药水效果和背包本身尚未隔离
+- 玩家状态：背包、末影箱、Curios、经验、生命、饥饿和药水效果逐维度隔离
 - 进度、统计、计分板：全局共享
 - 隔离仓库：独立数据 不属于任何维度
 
@@ -487,7 +491,7 @@ Waystones 不在时，模组自己提供命令传送和基础传送门策略。
 | 内容审计 | 事件触发加定期分批，区块节调色板跳过，每 tick 预算 |
 | 主动清理 | 区块加载队列，先记录方块数据、能量和流体，提取库存，再删方块和实体 |
 | 存档隔离 | 26.1 原生逐维度目录，`level.getDataStorage()` |
-| 玩家状态 | 末影箱和 Curios 逐维度；背包只做内容清洗；生命、饥饿、药水效果未隔离 |
+| 玩家状态 | 背包、末影箱、Curios、经验、生命、饥饿和药水效果逐维度 |
 | 传送 | 命令、传送门；Waystones API 规划 |
 | 配置 | Gson + 手写校验 |
 | 测试 | JUnit 单元测试 + GitHub Actions CI；GameTest 规划 |
@@ -540,6 +544,8 @@ Waystones 不在时，模组自己提供命令传送和基础传送门策略。
 - 审计同时支持 `Container` 和 `Capabilities.Item.BLOCK` 的 `ResourceHandler`
 - 审计发现的物品进入系统暂存区，管理员可以 `claim`
 - `EnderChestStore` 和 `EnderChestService` 做逐维度末影箱
+- `InventoryStateStore` 和 `InventoryIsolationService` 用玩家 attachment 做逐维度背包
+- `PlayerVitalsStore` 和 `PlayerVitalsService` 做逐维度经验、生命、饥饿和药水效果
 - `CuriosCompat` 和 `CuriosStateStore` 做逐维度 Curios 饰品栏
 - `FtbQuestsCompat` 不取消 `ClaimRewardEvent.GrantItem`，发放后下一 tick 清洗并转暂存区
 - 暂存区命令：`list`、`listall`、`return`、`claim`、`destroy`
@@ -548,26 +554,26 @@ Waystones 不在时，模组自己提供命令传送和基础传送门策略。
 
 - 审计只处理已加载区块，离线和未加载区块不保证
 - 系统暂存条目不会自动返还，需要管理员 `claim`
-- 玩家背包本身没有逐维度隔离，只做内容清洗
-- 逐维度生命、饥饿、药水效果还没做
 - Curios 和 FTB 没有装对应模组时不会加载兼容类，也没做运行验证
 - 已经生成内容的主动清理
 
 已知坑（正常不容易触发）：
 
+- 背包 attachment 只保存原版 41 槽，不含 Curios、末影箱和容器。
 - 潜影盒/背包里的嵌套容器不递归扫描。
 - 宠物、坐骑和运输实体背包不扫描。
 - 末影箱恢复不走内容策略，自动化模组可能绕过菜单。
 - 配置只支持精确 ID 和 `namespace:*`，`*` 与 `#tag` 不匹配。
 - 注册表存在性只校验 blocks/items/entities。
 - 数据包在服务器启动事件里生成，新维度要重启才生效。
+- `/gamerule` 命令仍写全局规则，逐维度规则只读配置。
+- 客户端难度显示仍可能是全局值。
+- 玩家切维度状态切换没有用真实客户端验证。
 - Curios 崩溃窗口仍依赖自动保存周期。
 
 仍未完成：
 
-- 生成的数据包在专用服务器里实际加载新维度的验证。
-- 内容拦截、审计、末影箱、Curios 和 FTB 的游戏内验证。
-- 生命、饥饿、药水效果隔离。
+- 内容拦截、审计、玩家切维度状态、末影箱、Curios 和 FTB 的游戏内验证。
 - Waystones 集成。
 - 世界创建 GUI。
 

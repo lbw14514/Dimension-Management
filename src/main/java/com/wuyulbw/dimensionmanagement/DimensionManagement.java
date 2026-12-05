@@ -12,6 +12,11 @@ import com.wuyulbw.dimensionmanagement.datapack.DatapackGenerator;
 import com.wuyulbw.dimensionmanagement.datapack.DatapackService;
 import com.wuyulbw.dimensionmanagement.player.CuriosCompat;
 import com.wuyulbw.dimensionmanagement.player.EnderChestService;
+import com.wuyulbw.dimensionmanagement.player.InventoryIsolationService;
+import com.wuyulbw.dimensionmanagement.player.InventoryStateStore;
+import com.wuyulbw.dimensionmanagement.player.PlayerVitalsService;
+import com.wuyulbw.dimensionmanagement.player.PlayerVitalsStore;
+import com.wuyulbw.dimensionmanagement.rules.DimensionRulesService;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
@@ -33,8 +38,12 @@ public final class DimensionManagement {
     private final InventorySanitizer inventorySanitizer;
     private final ContentAuditService contentAuditService;
     private final EnderChestService enderChestService;
+    private final InventoryIsolationService inventoryIsolationService;
+    private final PlayerVitalsService playerVitalsService;
 
     public DimensionManagement(IEventBus modEventBus, ModContainer modContainer) {
+        InventoryStateStore.register(modEventBus);
+        PlayerVitalsStore.register(modEventBus);
         this.configService = new ConfigService();
         this.datapackService = new DatapackService(configService);
         this.contentPolicyService = new ContentPolicyService(configService);
@@ -46,6 +55,10 @@ public final class DimensionManagement {
         this.contentAuditService.register();
         this.enderChestService = new EnderChestService();
         this.enderChestService.register();
+        this.inventoryIsolationService = new InventoryIsolationService();
+        this.inventoryIsolationService.register();
+        this.playerVitalsService = new PlayerVitalsService();
+        this.playerVitalsService.register();
 
         if (ModList.get().isLoaded("curios")) {
             CuriosCompat.register(contentPolicyService);
@@ -74,6 +87,8 @@ public final class DimensionManagement {
             LOGGER.error("配置处于安全模式，跳过数据包生成，避免空配置覆盖已有维度");
             return;
         }
+
+        DimensionRulesService.reload(event.getServer(), configService.result());
 
         // 坑：ServerStartingEvent 在数据包加载后，新维度要重启才生效。
         DatapackGenerator.GenerationResult generated = datapackService.generate(event.getServer());
