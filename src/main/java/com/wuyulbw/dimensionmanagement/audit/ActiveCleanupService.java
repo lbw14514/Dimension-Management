@@ -48,6 +48,8 @@ public final class ActiveCleanupService {
     private static final int MAX_QUEUE = 512;
     private static final int MAX_SECTIONS_PER_TICK = 8;
     private static final int MAX_BLOCK_CHECKS_PER_TICK = 4096;
+    // keep 模式也要限流，否则一次加载 512 区块会在同一 tick 全扫完卡服
+    private static final int MAX_CHUNKS_PER_TICK = MAX_SECTIONS_PER_TICK;
 
     private final ConfigService configService;
     private final ContentPolicyService policy;
@@ -99,6 +101,8 @@ public final class ActiveCleanupService {
                 id,
                 ContentPolicyService.CATEGORY_ENTITIES
         )) {
+            // 先隔离背包再取消加入，直接取消会让实体带的东西一起消失
+            quarantineEntityItems(level, entity, QuarantineStore.get(level.getServer()));
             event.setCanceled(true);
             LOGGER.warn("主动清理阻止实体加入 {} @ {}", id, level.dimension().identifier());
         }
@@ -130,9 +134,11 @@ public final class ActiveCleanupService {
     private void onServerTick(ServerTickEvent.Post event) {
         int sections = 0;
         int checks = 0;
+        int sanitizedChunks = 0;
         while (!queue.isEmpty()
                 && sections < MAX_SECTIONS_PER_TICK
-                && checks < MAX_BLOCK_CHECKS_PER_TICK) {
+                && checks < MAX_BLOCK_CHECKS_PER_TICK
+                && sanitizedChunks < MAX_CHUNKS_PER_TICK) {
             ChunkTask task = queue.peek();
             String mode = cleanupMode(task.level);
             if ("off".equals(mode)) {
@@ -142,6 +148,7 @@ public final class ActiveCleanupService {
             if (!task.sanitized) {
                 sanitizeChunk(task, mode);
                 task.sanitized = true;
+                sanitizedChunks++;
             }
             if (!"remove".equals(mode)) {
                 finish(task);
@@ -190,13 +197,25 @@ public final class ActiveCleanupService {
                 continue;
             }
             if (entity instanceof ItemEntity itemEntity) {
-                NestedItemSanitizer.sanitizeItemEntity(
-                        task.level,
-                        itemEntity,
-                        policy,
-                        store,
-                        "cleanup_item_entity"
-                );
+                Identifier itemEntityType = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+                boolean itemEntityDenied = itemEntityType != null
+                        && policy.explicitlyDenied(
+                                task.level,
+                                itemEntityType,
+                                ContentPolicyService.CATEGORY_ENTITIES
+                        );
+                if (itemEntityDenied && "remove".equals(mode)) {
+                    quarantineEntityItems(task.level, itemEntity, store);
+                    itemEntity.discard();
+                } else {
+                    NestedItemSanitizer.sanitizeItemEntity(
+                            task.level,
+                            itemEntity,
+                            policy,
+                            store,
+                            "cleanup_item_entity"
+                    );
+                }
                 continue;
             }
             Identifier type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
@@ -301,6 +320,11 @@ public final class ActiveCleanupService {
 
     private void quarantineEntityItems(ServerLevel level, Entity entity, QuarantineStore store) {
         Identifier dimension = level.dimension().identifier();
+        if (entity instanceof ItemEntity itemEntity && !itemEntity.getItem().isEmpty()) {
+            // ItemEntity 不暴露 Container/Item.ENTITY，取消前必须单独保住掉落物
+            store.quarantineSystem(dimension, itemEntity.getItem().copy(), "cleanup_entity");
+            itemEntity.setItem(ItemStack.EMPTY);
+        }
         if (entity instanceof Container container) {
             for (int slot = 0; slot < container.getContainerSize(); slot++) {
                 ItemStack stack = container.getItem(slot);
@@ -313,10 +337,19 @@ public final class ActiveCleanupService {
             container.setChanged();
         }
 
-        ResourceHandler<ItemResource> handler = entity.getCapability(Capabilities.Item.ENTITY);
+        quarantineHandler(level, entity.getCapability(Capabilities.Item.ENTITY), store);
+        quarantineHandler(level, entity.getCapability(Capabilities.Item.ENTITY_AUTOMATION, null), store);
+    }
+
+    private void quarantineHandler(
+            ServerLevel level,
+            ResourceHandler<ItemResource> handler,
+            QuarantineStore store
+    ) {
         if (handler == null) {
             return;
         }
+        Identifier dimension = level.dimension().identifier();
         for (int slot = 0; slot < handler.size(); slot++) {
             ItemStack stack = ItemUtil.getStack(handler, slot);
             if (stack.isEmpty()) {
@@ -325,7 +358,8 @@ public final class ActiveCleanupService {
             ItemResource resource = ItemResource.of(stack);
             try (Transaction transaction = Transaction.openRoot()) {
                 int extracted = handler.extract(slot, resource, stack.getCount(), transaction);
-                if (extracted <= 0) {
+                if (extracted != stack.getCount()) {
+                    // 部分提取不能提交，否则剩余物品会随实体取消一起消失
                     continue;
                 }
                 transaction.commit();

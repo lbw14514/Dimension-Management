@@ -36,10 +36,10 @@ class ContentPolicyServiceTest {
     }
 
     @Test
-    void disabledDimensionAllowsEverything() {
+    void disabledDimensionStillFiltersContent() {
         DimensionConfig config = config(false, policy());
 
-        assertTrue(ContentPolicyService.isAllowed(config, BAD_BLOCK, ContentPolicyService.CATEGORY_BLOCKS));
+        assertFalse(ContentPolicyService.isAllowed(config, BAD_BLOCK, ContentPolicyService.CATEGORY_BLOCKS));
     }
 
     @Test

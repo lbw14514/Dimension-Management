@@ -2,15 +2,19 @@ package com.wuyulbw.dimensionmanagement.compat.lootr;
 
 import com.wuyulbw.dimensionmanagement.compat.network.NetworkPolicy;
 import java.lang.reflect.Method;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nullable;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
 public final class LootrNetworkHooks {
-    private static final Map<Object, Identifier> DIMENSIONS = new ConcurrentHashMap<>();
+    // 用弱引用缓存库存维度，避免 Lootr 库存对象被长期强引用
+    private static final Map<Object, Identifier> DIMENSIONS =
+            Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<String, Method> METHODS = new ConcurrentHashMap<>();
 
     private LootrNetworkHooks() {

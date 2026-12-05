@@ -59,8 +59,15 @@ public final class QuarantineScreen extends Screen {
         this.list = new EntryList();
         this.layout.addToContents(this.list);
 
-        LinearLayout footer = this.layout.addToFooter(LinearLayout.horizontal().spacing(8));
-        footer.addChild(Button.builder(Component.literal("刷新"), button ->
+        // 四个默认 150 宽的按钮加起来 624，窄窗口会出屏；按当前宽度平均分配，320 下每个 70
+        int footerSpacing = 8;
+        int footerMargin = 8;
+        int footerButtonWidth = Math.min(
+                150,
+                Math.max(50, (this.width - footerMargin * 2 - footerSpacing * 3) / 4)
+        );
+        LinearLayout footer = this.layout.addToFooter(LinearLayout.horizontal().spacing(footerSpacing));
+        Button refresh = footer.addChild(Button.builder(Component.literal("刷新"), button ->
                 send("", QuarantineActionPayload.ACTION_REFRESH, this.payload.page())
         ).build());
         Button previous = footer.addChild(Button.builder(Component.literal("上一页"), button ->
@@ -71,7 +78,11 @@ public final class QuarantineScreen extends Screen {
                 send("", QuarantineActionPayload.ACTION_REFRESH, this.payload.page() + 1)
         ).build());
         next.active = this.payload.page() < this.payload.pages();
-        footer.addChild(Button.builder(Component.literal("关闭"), button -> this.onClose()).build());
+        Button close = footer.addChild(Button.builder(Component.literal("关闭"), button -> this.onClose()).build());
+        refresh.setWidth(footerButtonWidth);
+        previous.setWidth(footerButtonWidth);
+        next.setWidth(footerButtonWidth);
+        close.setWidth(footerButtonWidth);
 
         this.layout.visitWidgets(this::addRenderableWidget);
         this.repositionElements();

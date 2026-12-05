@@ -1,11 +1,11 @@
 # Dimension Management 速查表
 
-适用于 `0.1.0-alpha.2`，Minecraft 26.1.2 / NeoForge 26.1.2.130 / Java 25。
+适用于 `0.1.0-alpha.3`，Minecraft 26.1.2 / NeoForge 26.1.2.130 / Java 25。
 
 ## 1. 安装和第一次启动
 
 1. 备份世界。
-2. 把 `dimensionmanagement-0.1.0-alpha.2.jar` 放进服务端 `mods/`。
+2. 把 `dimensionmanagement-0.1.0-alpha.3.jar` 放进服务端 `mods/`。
 3. 启动一次，生成：
    ```text
    config/dimension-management/runtime-dimensions.json
@@ -100,7 +100,7 @@ flat 的方块 ID 只在服务端启动时校验。
   },
   "items": {
     "allow": ["minecraft:stone", "minecraft:diamond"],
-    "deny": ["create:*", "#c:ores"]
+    "deny": ["create:*", "minecraft:coal_ore"]
   },
   "blocks": { "allow": [], "deny": [] },
   "entities": { "allow": [], "deny": [] },
@@ -114,7 +114,7 @@ flat 的方块 ID 只在服务端启动时校验。
 
 - `default` 只写 `allow` 或 `deny`，默认 `deny`。
 - `unknown` 可写 `allow`、`deny`、`deny_and_log`。
-- ID 支持 `modid:*` 和 `#tag`。
+- ID 只支持精确 ID 和 `modid:*`，不支持 `#tag`。
 - 建议先 `default=deny`，再按模组和 ID 放行。
 
 ## 5. 规则
@@ -172,7 +172,7 @@ flat 的方块 ID 只在服务端启动时校验。
 
 ## 7. 命令
 
-权限等级 2。
+OP 4 级权限。
 
 ```text
 /dm list
@@ -184,6 +184,7 @@ flat 的方块 ID 只在服务端启动时校验。
 /dm weather
 /dm audit [数量]
 /dm tp <玩家> <维度> [x y z]
+/dm debug tp <维度> [x y z]
 /dm safe-mode [on|off]
 /dm compat
 /dm quarantine gui
@@ -201,7 +202,7 @@ flat 的方块 ID 只在服务端启动时校验。
 - 违禁物品进入暂存区，不直接删除。
 - `/dm quarantine gui` 打开界面。
 - `/dm quarantine list` 看自己的条目。
-- `return` 回来源维度，`claim` 领到当前维度，`transfer` 转给别人，`destroy` 销毁。
+- `return` 交给在线原玩家，进其当前维度背包（不会传回来源维度）；`claim` 自己领到当前维度背包；`transfer` 转给别人；`destroy` 销毁。
 - 部分返还后剩余数量保留。
 - 暂存区文件：
   ```text

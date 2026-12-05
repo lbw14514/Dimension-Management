@@ -185,6 +185,12 @@ public final class ContentPolicyJson {
                 continue;
             }
             String value = entry.getAsString();
+            if (value.startsWith("#")) {
+                // 还没实现 tag 匹配 明确拒绝 避免配置看起来生效实际永远不匹配
+                errors.add(prefix + ": content." + category + "." + key
+                        + " 不支持标签 " + value + " 请改用 namespace:* 或精确 ID");
+                continue;
+            }
             if (!isValidContentId(value)) {
                 errors.add(prefix + ": content." + category + "." + key + " 非法 ID " + value);
                 continue;
@@ -195,9 +201,6 @@ public final class ContentPolicyJson {
     }
 
     private static boolean isValidContentId(String value) {
-        if (value.startsWith("#")) {
-            return Identifier.tryParse(value.substring(1)) != null;
-        }
         if (value.endsWith(":*")) {
             String namespace = value.substring(0, value.length() - 2);
             return Identifier.tryParse(namespace + ":x") != null;

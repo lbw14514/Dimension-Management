@@ -39,7 +39,7 @@ public record ContentPolicy(
     }
 
     public record CategoryPolicy(Set<String> allow, Set<String> deny) {
-        // 坑：只支持精确 ID 和 namespace:*，配置写 * 或 #tag 不会匹配。
+        // 只支持精确 ID 和 namespace:*，写 * 或 #tag 会在加载时报错
         public boolean explicitlyDenies(Identifier id) {
             return deny.contains(id.toString()) || deny.contains(id.getNamespace() + ":*");
         }

@@ -178,6 +178,10 @@ public final class ContentInterceptor {
         if (level.isClientSide()) {
             return;
         }
+        // 安全模式把所有内容当拒绝，掉落入口若照常入仓会把每次死亡清成二次事故
+        if (policy.isSafeMode()) {
+            return;
+        }
         MinecraftServer server = level.getServer();
         if (server == null) {
             return;
@@ -197,6 +201,10 @@ public final class ContentInterceptor {
     private void onItemPickup(ItemEntityPickupEvent.Pre event) {
         Level level = event.getItemEntity().level();
         if (level.isClientSide()) {
+            return;
+        }
+        // 安全模式把所有内容当拒绝，拾取入口若照常入仓会把玩家捡到的东西全清掉
+        if (policy.isSafeMode()) {
             return;
         }
         Identifier id = itemId(event.getItemEntity().getItem());

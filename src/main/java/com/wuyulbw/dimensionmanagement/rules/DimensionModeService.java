@@ -44,6 +44,10 @@ public final class DimensionModeService {
         if (config == null) {
             return;
         }
+        // 禁用的维度不切换游戏模式
+        if (!config.enabled()) {
+            return;
+        }
         JsonElement element = config.rules().get("game_mode");
         if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
             return;

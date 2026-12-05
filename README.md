@@ -6,7 +6,7 @@
 >
 > 这不是 Mojang、NeoForge 或 Waystones 的官方项目，和它们没有隶属关系。
 >
-> 当前是 `0.1.0-alpha.2` 测试版，只适合测试和备份过的存档。任何维度、世界生成、玩家状态相关改动，动手前先备份。
+> 当前是 `0.1.0-alpha.3` 测试版，只适合测试和备份过的存档。任何维度、世界生成、玩家状态相关改动，动手前先备份。
 >
 > 改 `min_y`、`height`、维度类型、覆盖模组维度这几类操作有明确的数据损坏风险。
 
@@ -46,7 +46,7 @@ config/dimension-management/runtime-dimensions.json
 1. 备份世界。
 2. 安装 Minecraft 26.1.2 和 NeoForge 26.1.2.130 或同小版本。
 3. 安装 Java 25。
-4. 把 `dimensionmanagement-0.1.0-alpha.2.jar` 放进 `mods/`。
+4. 把 `dimensionmanagement-0.1.0-alpha.3.jar` 放进 `mods/`。
 5. 启动一次服务器，生成 `config/dimension-management/runtime-dimensions.json`。
 6. 改配置或用 `dmui.exe` 编辑。
 7. 重启服务器。
@@ -80,7 +80,7 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
 
 ## 命令速查
 
-命令需要权限等级 2。
+命令需要 OP 4 级权限。
 
 | 命令 | 作用 |
 |---|---|
@@ -93,14 +93,15 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
 | `/dm weather` | 查看各维度天气 |
 | `/dm audit [数量]` | 查看暂存区审计日志 |
 | `/dm tp <玩家> <维度> [x y z]` | 传送玩家 |
+| `/dm debug tp <维度> [x y z]` | OP 调试：把自己传到目标维度 |
 | `/dm safe-mode [on\|off]` | 查看或切换安全模式 |
 | `/dm compat` | 查看兼容清单和加载状态 |
 | `/dm quarantine gui` | 打开暂存区界面 |
 | `/dm quarantine menu [页]` | 聊天栏暂存区菜单 |
 | `/dm quarantine list` | 列出自己的暂存条目 |
 | `/dm quarantine listall` | 列出全部暂存条目 |
-| `/dm quarantine return <id>` | 返还原维度 |
-| `/dm quarantine claim <id>` | 领取到当前维度 |
+| `/dm quarantine return <id>` | 交给在线原玩家，进其当前维度的背包 |
+| `/dm quarantine claim <id>` | 自己领到当前维度的背包 |
 | `/dm quarantine transfer <id> <玩家>` | 转移给其他玩家 |
 | `/dm quarantine destroy <id>` | 销毁条目 |
 
@@ -139,6 +140,7 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
 - `source=existing` 只挂规则、内容和结构开关，不生成维度。
 - `world_preset` 只在维度类型或生成器缺失时生效，显式字段优先。
 - `content.default` 建议先设 `deny`，再按模组或 ID 放行。
+- `content` 里的 ID 只支持精确 ID 和 `modid:*`，不支持 `#tag`。
 - `isolation.network=false` 会阻断 AE2、Refined Storage、Mekanism 量子纠缠器和 Pipez 的网络传输。
 - `travel.allow_outgoing`、`travel.allow_incoming` 对所有跨维度事件生效。
 
@@ -161,7 +163,7 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
 
 - 配置坏：服务端会进入安全模式，不会覆盖原文件。用 `/dm safe-mode` 查看，修好后再 `/dm safe-mode off`。
 - 维度没生效：`/dm validate`、`/dm build`，然后重启。
-- 玩家物品被收走：用 `/dm quarantine menu` 或 `/dm quarantine gui` 查看，按来源维度返还。
+- 玩家物品被收走：用 `/dm quarantine menu` 或 `/dm quarantine gui` 查看，返还或领取到玩家当前维度背包。
 - 网络还能跨维度：确认对应模组已装、维度配置里的 `isolation.network*` 没被关掉，并看 `/dm compat`。
 
 ---

@@ -54,7 +54,7 @@ public final class ContentPolicyService {
             return false;
         }
         DimensionConfig config = configService.result().dimensions().get(dimensionId);
-        if (config == null || !config.enabled() || config.content() == null) {
+        if (config == null || config.content() == null) {
             return true;
         }
         ContentPolicy.Resolution resolution = config.content().resolve(id, category);
@@ -65,7 +65,7 @@ public final class ContentPolicyService {
     }
 
     static boolean isAllowed(DimensionConfig config, Identifier id, String category) {
-        if (config == null || !config.enabled() || config.content() == null) {
+        if (config == null || config.content() == null) {
             return true;
         }
         return config.content().resolve(id, category).rule() == ContentPolicy.Rule.ALLOW;
@@ -78,7 +78,7 @@ public final class ContentPolicyService {
         DimensionConfig config = configService.result().dimensions().get(
                 level.dimension().identifier()
         );
-        if (config == null || !config.enabled() || config.content() == null) {
+        if (config == null || config.content() == null) {
             return false;
         }
         ContentPolicy.Resolution resolution = config.content().resolve(id, category);

@@ -10,6 +10,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -22,9 +23,10 @@ public final class EnderChestService {
     }
 
     public void register() {
-        NeoForge.EVENT_BUS.addListener(this::onLoggedIn);
+        // 末影箱也要在 InventorySanitizer 清洗前换成目标维度状态
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, this::onLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onLoggedOut);
-        NeoForge.EVENT_BUS.addListener(this::onChangedDimension);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, this::onChangedDimension);
         NeoForge.EVENT_BUS.addListener(this::onClone);
         NeoForge.EVENT_BUS.addListener(this::onContainerOpen);
     }
@@ -45,6 +47,10 @@ public final class EnderChestService {
     }
 
     private int sanitizeCurrent(ServerPlayer player) {
+        // 安全模式下内容策略不可信，按策略清洗会把整箱物品误入仓
+        if (policy.isSafeMode()) {
+            return 0;
+        }
         MinecraftServer server = player.level().getServer();
         if (server == null) {
             return 0;
@@ -193,7 +199,8 @@ public final class EnderChestService {
         QuarantineStore store = server == null ? null : QuarantineStore.get(server);
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             ItemStack stack = slot < stacks.size() ? stacks.get(slot).copy() : ItemStack.EMPTY;
-            if (store != null && !stack.isEmpty()) {
+            // 安全模式跳过清洗，和 InventorySanitizer、CuriosCompat 保持一致
+            if (store != null && !stack.isEmpty() && !policy.isSafeMode()) {
                 NestedItemSanitizer.Result result = NestedItemSanitizer.sanitizeStack(
                         player.level(),
                         player,

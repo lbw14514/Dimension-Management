@@ -38,17 +38,20 @@ public final class RefinedStorageNetworkHooks {
         if (dimension == null || resource == null) {
             return true;
         }
-        if (!NetworkPolicy.allowsNetwork(dimension, "items")) {
-            return false;
-        }
         String type = resource.getClass().getName();
         if (type.equals("com.refinedmods.refinedstorage.common.support.resource.FluidResource")) {
+            if (!NetworkPolicy.allowsNetwork(dimension, "fluid")) {
+                return false;
+            }
             Object fluid = invoke(resource, "fluid");
             return !(fluid instanceof net.minecraft.world.level.material.Fluid value)
                     || NetworkPolicy.allowsFluid(dimension, value);
         }
         if (!type.equals("com.refinedmods.refinedstorage.common.support.resource.ItemResource")) {
             return true;
+        }
+        if (!NetworkPolicy.allowsNetwork(dimension, "items")) {
+            return false;
         }
         Identifier itemId = itemId(resource);
         return itemId == null || ContentPolicyService.allowed(

@@ -16,6 +16,7 @@ import net.minecraft.world.inventory.MerchantResultSlot;
 import net.minecraft.world.inventory.ResultSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -35,8 +36,9 @@ public final class InventorySanitizer {
 
     public void register() {
         NeoForge.EVENT_BUS.addListener(this::onPlayerTick);
-        NeoForge.EVENT_BUS.addListener(this::onChangedDimension);
-        NeoForge.EVENT_BUS.addListener(this::onLoggedIn);
+        // 登录和切维度必须先让 InventoryIsolationService 换成目标状态，再清洗和返还
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::onChangedDimension);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::onLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onCrafted);
         NeoForge.EVENT_BUS.addListener(this::onTrade);
         NeoForge.EVENT_BUS.addListener(this::onContainerOpen);
@@ -269,6 +271,10 @@ public final class InventorySanitizer {
 
     private void releaseAllowed(ServerPlayer player) {
         if (policy.isSafeMode()) {
+            return;
+        }
+        // 死亡界面和死亡动画期间返还，复活时背包会被清空或掉落，等于丢物品
+        if (!player.isAlive() || player.isDeadOrDying()) {
             return;
         }
         MinecraftServer server = player.level().getServer();

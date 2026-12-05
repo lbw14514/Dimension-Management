@@ -70,6 +70,10 @@ public final class DatapackGenerator {
         return generate(worldDir, configs, (HolderLookup.Provider) null);
     }
 
+    public static Path packDirectory(Path worldDir) {
+        return worldDir.toAbsolutePath().normalize().resolve("datapacks").resolve(PACK_NAME);
+    }
+
     public static GenerationResult generate(
             Path worldDir,
             Collection<DimensionConfig> configs,
@@ -86,7 +90,7 @@ public final class DatapackGenerator {
             Validator validator
     ) {
         Path normalizedWorld = worldDir.toAbsolutePath().normalize();
-        Path packDir = normalizedWorld.resolve("datapacks").resolve(PACK_NAME);
+        Path packDir = packDirectory(normalizedWorld);
         List<String> errors = new ArrayList<>();
         Set<String> oldFiles = readManifest(packDir);
         Map<String, JsonObject> outputs = new LinkedHashMap<>();
@@ -112,6 +116,17 @@ public final class DatapackGenerator {
         }
 
         // 全部校验通过后才动磁盘，失败时保留旧文件和旧 manifest
+        if (!errors.isEmpty()) {
+            return new GenerationResult(packDir, 0, List.copyOf(errors));
+        }
+
+        // 二次确认 normalize 后仍在 pack 根目录内 防止 manifest 或 ID 绕过
+        for (String relative : outputs.keySet()) {
+            Path target = packDir.resolve(relative).normalize();
+            if (!target.startsWith(packDir) || target.equals(packDir)) {
+                errors.add("数据包路径越界: " + relative);
+            }
+        }
         if (!errors.isEmpty()) {
             return new GenerationResult(packDir, 0, List.copyOf(errors));
         }
@@ -178,6 +193,12 @@ public final class DatapackGenerator {
 
         if (generator == null || !hasString(generator, "type")) {
             errors.add(config.id() + ": generator 缺少 type");
+            return null;
+        }
+
+        if (!hasSafeIdPath(config.id())) {
+            // Identifier 允许 .. 之类的路径段 不拦住会写出数据包目录
+            errors.add(config.id() + ": 维度 ID 路径包含空段、. 或 .. 不能用于数据包路径");
             return null;
         }
 
@@ -559,6 +580,25 @@ public final class DatapackGenerator {
 
     private static String filePath(DimensionConfig config, String registryPath) {
         return "data/" + config.id().getNamespace() + "/" + registryPath + "/" + config.id().getPath() + ".json";
+    }
+
+    private static boolean hasSafeIdPath(Identifier id) {
+        if (!isSafePathSegment(id.getNamespace())) {
+            return false;
+        }
+        if (id.getPath().isEmpty()) {
+            return false;
+        }
+        for (String segment : id.getPath().split("/", -1)) {
+            if (!isSafePathSegment(segment)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isSafePathSegment(String segment) {
+        return !segment.isEmpty() && !segment.equals(".") && !segment.equals("..");
     }
 
     private static void writePackMeta(Path packDir) throws IOException {

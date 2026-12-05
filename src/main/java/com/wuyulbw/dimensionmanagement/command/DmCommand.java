@@ -50,6 +50,7 @@ import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.world.entity.Relative;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.neoforged.fml.ModList;
 
 public final class DmCommand {
@@ -68,7 +69,7 @@ public final class DmCommand {
     ) {
         dispatcher.register(Commands.literal("dm")
                 .requires(source -> source.permissions().hasPermission(
-                        new Permission.HasCommandLevel(PermissionLevel.byId(2))))
+                        new Permission.HasCommandLevel(PermissionLevel.byId(4))))
                 .then(Commands.literal("list").executes(context -> list(context)))
                 .then(Commands.literal("validate").executes(context -> validate(context, configService)))
                 .then(Commands.literal("audit")
@@ -92,6 +93,19 @@ public final class DmCommand {
                                                 .then(Commands.argument("y", DoubleArgumentType.doubleArg())
                                                         .then(Commands.argument("z", DoubleArgumentType.doubleArg())
                                                                 .executes(context -> teleport(context, true))))))))
+                .then(Commands.literal("debug")
+                        .then(Commands.literal("tp")
+                                .then(Commands.argument("dimension", StringArgumentType.string())
+                                        .suggests((context, builder) -> {
+                                            context.getSource().getServer().getAllLevels().forEach(level ->
+                                                    builder.suggest(level.dimension().identifier().toString()));
+                                            return builder.buildFuture();
+                                        })
+                                        .executes(context -> debugTeleport(context, false))
+                                        .then(Commands.argument("x", DoubleArgumentType.doubleArg())
+                                                .then(Commands.argument("y", DoubleArgumentType.doubleArg())
+                                                        .then(Commands.argument("z", DoubleArgumentType.doubleArg())
+                                                                .executes(context -> debugTeleport(context, true))))))))
                 .then(Commands.literal("safe-mode")
                         .executes(context -> safeModeStatus(context, configService))
                         .then(Commands.literal("on").executes(context -> safeModeOn(context, configService)))
@@ -222,8 +236,24 @@ public final class DmCommand {
             CommandContext<CommandSourceStack> context,
             boolean withCoordinates
     ) throws CommandSyntaxException {
-        CommandSourceStack source = context.getSource();
         ServerPlayer target = EntityArgument.getPlayer(context, "player");
+        return teleportToDimension(context, target, withCoordinates);
+    }
+
+    private static int debugTeleport(
+            CommandContext<CommandSourceStack> context,
+            boolean withCoordinates
+    ) throws CommandSyntaxException {
+        ServerPlayer target = context.getSource().getPlayerOrException();
+        return teleportToDimension(context, target, withCoordinates);
+    }
+
+    private static int teleportToDimension(
+            CommandContext<CommandSourceStack> context,
+            ServerPlayer target,
+            boolean withCoordinates
+    ) {
+        CommandSourceStack source = context.getSource();
         String rawDimension = StringArgumentType.getString(context, "dimension");
         Identifier dimensionId = Identifier.tryParse(rawDimension);
         if (dimensionId == null) {
@@ -245,7 +275,11 @@ public final class DmCommand {
             y = DoubleArgumentType.getDouble(context, "y");
             z = DoubleArgumentType.getDouble(context, "z");
         } else {
-            BlockPos spawn = level.getLevelData().getRespawnData().pos();
+            BlockPos spawn = spawnPosition(level);
+            if (spawn == null) {
+                source.sendFailure(Component.literal("目标维度没有可用出生点，请指定坐标"));
+                return 0;
+            }
             x = spawn.getX() + 0.5;
             y = spawn.getY();
             z = spawn.getZ() + 0.5;
@@ -273,6 +307,16 @@ public final class DmCommand {
                 true
         );
         return Command.SINGLE_SUCCESS;
+    }
+
+    private static BlockPos spawnPosition(ServerLevel level) {
+        // 26.1.2 的 getRespawnData 是全局主世界数据，非主世界要自己找 0,0 表面
+        if (level.getRespawnData().dimension().equals(level.dimension())) {
+            return level.getRespawnData().pos();
+        }
+        level.getChunk(0, 0);
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, 0, 0);
+        return y <= level.getMinY() ? null : new BlockPos(0, y, 0);
     }
 
     private static int safeModeStatus(CommandContext<CommandSourceStack> context, ConfigService configService) {
@@ -618,7 +662,7 @@ public final class DmCommand {
     }
 
     private static boolean hasAdmin(CommandSourceStack source) {
-        return source.permissions().hasPermission(new Permission.HasCommandLevel(PermissionLevel.byId(3)));
+        return source.permissions().hasPermission(new Permission.HasCommandLevel(PermissionLevel.byId(4)));
     }
 
     private static int destroyQuarantine(CommandContext<CommandSourceStack> context) {

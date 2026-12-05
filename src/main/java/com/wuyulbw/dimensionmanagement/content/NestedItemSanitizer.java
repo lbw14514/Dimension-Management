@@ -32,6 +32,12 @@ public final class NestedItemSanitizer {
     public record Result(ItemStack stack, int removed) {
     }
 
+    // 入仓副作用延迟投递，用来把"计算要清什么"和"真正写暂存区"拆开
+    @FunctionalInterface
+    private interface QuarantineSink {
+        void accept(ItemStack stack);
+    }
+
     public static Result sanitizeStack(
             ServerLevel level,
             ServerPlayer owner,
@@ -42,12 +48,29 @@ public final class NestedItemSanitizer {
             boolean playerOwned,
             int depth
     ) {
+        return sanitizeStack(
+                level, owner, stack, policy, store, reason, playerOwned, depth,
+                immediateSink(level, owner, store, reason, playerOwned)
+        );
+    }
+
+    private static Result sanitizeStack(
+            ServerLevel level,
+            ServerPlayer owner,
+            ItemStack stack,
+            ContentPolicyService policy,
+            QuarantineStore store,
+            String reason,
+            boolean playerOwned,
+            int depth,
+            QuarantineSink sink
+    ) {
         if (stack.isEmpty()) {
             return new Result(ItemStack.EMPTY, 0);
         }
         Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         if (id != null && !policy.isAllowed(level, id, ContentPolicyService.CATEGORY_ITEMS)) {
-            quarantine(level, owner, store, stack.copy(), reason, playerOwned);
+            sink.accept(stack.copy());
             return new Result(ItemStack.EMPTY, 1);
         }
         if (depth <= 0) {
@@ -56,12 +79,14 @@ public final class NestedItemSanitizer {
 
         ItemStack result = stack.copy();
         int removed = sanitizeContainerComponent(
-                level, owner, result, policy, store, reason, playerOwned, depth
+                level, owner, result, policy, store, reason, playerOwned, depth, sink
         );
         removed += sanitizeBundleComponent(
-                level, owner, result, policy, store, reason, playerOwned, depth
+                level, owner, result, policy, store, reason, playerOwned, depth, sink
         );
-        removed += sanitizeItemCapability(level, owner, result, policy, store, reason, playerOwned, depth);
+        removed += sanitizeItemCapability(
+                level, owner, result, policy, store, reason, playerOwned, depth, sink
+        );
         return new Result(result, removed);
     }
 
@@ -147,6 +172,7 @@ public final class NestedItemSanitizer {
             QuarantineStore store,
             String reason
     ) {
+        QuarantineSink sink = immediateSink(level, null, store, reason, false);
         int removed = 0;
         for (int slot = 0; slot < handler.size(); slot++) {
             removed += sanitizeHandlerSlot(
@@ -158,7 +184,8 @@ public final class NestedItemSanitizer {
                     store,
                     reason,
                     false,
-                    MAX_DEPTH
+                    MAX_DEPTH,
+                    sink
             );
         }
         return removed;
@@ -172,7 +199,8 @@ public final class NestedItemSanitizer {
             QuarantineStore store,
             String reason,
             boolean playerOwned,
-            int depth
+            int depth,
+            QuarantineSink sink
     ) {
         if (stack.isEmpty() || depth <= 0) {
             return 0;
@@ -195,7 +223,8 @@ public final class NestedItemSanitizer {
                     store,
                     reason,
                     playerOwned,
-                    depth - 1
+                    depth - 1,
+                    sink
             );
         }
         return removed;
@@ -210,14 +239,17 @@ public final class NestedItemSanitizer {
             QuarantineStore store,
             String reason,
             boolean playerOwned,
-            int depth
+            int depth,
+            QuarantineSink sink
     ) {
         ItemStack nested = ItemUtil.getStack(handler, slot);
         if (nested.isEmpty()) {
             return 0;
         }
+        // 先无副作用计算要清什么，提取成功后才把条目投递给暂存区，避免提取失败时重复入仓
+        List<ItemStack> pending = new ArrayList<>();
         Result result = sanitizeStack(
-                level, owner, nested, policy, store, reason, playerOwned, depth
+                level, owner, nested, policy, store, reason, playerOwned, depth, pending::add
         );
         if (result.removed() == 0) {
             return 0;
@@ -226,10 +258,14 @@ public final class NestedItemSanitizer {
         try (Transaction transaction = Transaction.openRoot()) {
             int extracted = handler.extract(slot, resource, nested.getCount(), transaction);
             if (extracted != nested.getCount()) {
+                // 提取不完整：直接放弃，关闭事务自动回滚，不写暂存区，下一次再试
                 return 0;
             }
             if (!result.stack().isEmpty()) {
-                quarantine(level, owner, store, result.stack(), reason, playerOwned);
+                pending.add(result.stack());
+            }
+            for (ItemStack stack : pending) {
+                sink.accept(stack);
             }
             transaction.commit();
         }
@@ -244,7 +280,8 @@ public final class NestedItemSanitizer {
             QuarantineStore store,
             String reason,
             boolean playerOwned,
-            int depth
+            int depth,
+            QuarantineSink sink
     ) {
         ItemContainerContents contents = stack.get(DataComponents.CONTAINER);
         if (contents == null) {
@@ -260,7 +297,7 @@ public final class NestedItemSanitizer {
                 continue;
             }
             Result result = sanitizeStack(
-                    level, owner, nested, policy, store, reason, playerOwned, depth - 1
+                    level, owner, nested, policy, store, reason, playerOwned, depth - 1, sink
             );
             if (result.stack().isEmpty()) {
                 items.set(index, ItemStack.EMPTY);
@@ -286,7 +323,8 @@ public final class NestedItemSanitizer {
             QuarantineStore store,
             String reason,
             boolean playerOwned,
-            int depth
+            int depth,
+            QuarantineSink sink
     ) {
         BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
         if (bundle == null) {
@@ -298,7 +336,7 @@ public final class NestedItemSanitizer {
         boolean changed = false;
         for (ItemStack nested : items) {
             Result result = sanitizeStack(
-                    level, owner, nested, policy, store, reason, playerOwned, depth - 1
+                    level, owner, nested, policy, store, reason, playerOwned, depth - 1, sink
             );
             if (result.stack().isEmpty()) {
                 removed += result.removed();
@@ -315,6 +353,16 @@ public final class NestedItemSanitizer {
             stack.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(kept));
         }
         return removed;
+    }
+
+    private static QuarantineSink immediateSink(
+            ServerLevel level,
+            ServerPlayer owner,
+            QuarantineStore store,
+            String reason,
+            boolean playerOwned
+    ) {
+        return stack -> quarantine(level, owner, store, stack, reason, playerOwned);
     }
 
     private static void quarantine(

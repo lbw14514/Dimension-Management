@@ -15,7 +15,7 @@ public final class QuarantineActions {
     }
 
     public static boolean canOpen(ServerPlayer actor) {
-        return hasLevel(actor, 2);
+        return hasLevel(actor, 4);
     }
 
     public static Result returnEntry(
@@ -24,7 +24,7 @@ public final class QuarantineActions {
             boolean claim,
             ContentPolicyService policy
     ) {
-        if (!hasLevel(actor, 2)) {
+        if (!hasLevel(actor, 4)) {
             return failure("没有权限操作暂存区");
         }
         MinecraftServer server = actor.level().getServer();
@@ -40,7 +40,7 @@ public final class QuarantineActions {
         ServerPlayer target;
         boolean ownEntry = entry.player().equals(actor.getUUID());
         if (claim) {
-            if (!ownEntry && !hasLevel(actor, 3)) {
+            if (!ownEntry && !hasLevel(actor, 4)) {
                 return failure(entry.player().equals(QuarantineStore.SYSTEM_PLAYER)
                         ? "系统条目需要管理员权限"
                         : "该条目属于其他玩家，只能本人领取或由管理员处理");
@@ -74,7 +74,7 @@ public final class QuarantineActions {
             ServerPlayer target,
             ContentPolicyService policy
     ) {
-        if (!hasLevel(actor, 2)) {
+        if (!hasLevel(actor, 4)) {
             return failure("没有权限操作暂存区");
         }
         if (actor.getUUID().equals(target.getUUID())) {
@@ -89,6 +89,10 @@ public final class QuarantineActions {
         if (entry == null) {
             return failure("找不到暂存条目 " + id);
         }
+        Result denied = requireOwnershipOrAdmin(actor, entry, "转移");
+        if (denied != null) {
+            return denied;
+        }
         int moved = store.giveTo(target, id, policy);
         if (moved == 0) {
             return failure("目标背包已满或目标维度不允许该物品");
@@ -99,7 +103,7 @@ public final class QuarantineActions {
     }
 
     public static Result destroy(ServerPlayer actor, String id) {
-        if (!hasLevel(actor, 2)) {
+        if (!hasLevel(actor, 4)) {
             return failure("没有权限操作暂存区");
         }
         MinecraftServer server = actor.level().getServer();
@@ -111,12 +115,31 @@ public final class QuarantineActions {
         if (entry == null) {
             return failure("找不到暂存条目 " + id);
         }
+        // GUI 和聊天菜单都没有二次确认，这里不能低成本补确认，只能收紧权限：非本人条目要三级
+        Result denied = requireOwnershipOrAdmin(actor, entry, "销毁");
+        if (denied != null) {
+            return denied;
+        }
         if (store.remove(id) == null) {
             return failure("找不到暂存条目 " + id);
         }
         String message = "已销毁暂存条目 " + id;
         QuarantineAuditLog.log(server, actor, "destroy", entry, "", 0, message);
         return new Result(true, message);
+    }
+
+    // 自己的条目二级就能处理，他人或系统条目必须三级，和 claim 的规则保持一致
+    private static Result requireOwnershipOrAdmin(
+            ServerPlayer actor,
+            QuarantineStore.Entry entry,
+            String action
+    ) {
+        if (entry.player().equals(actor.getUUID()) || hasLevel(actor, 4)) {
+            return null;
+        }
+        return failure(entry.player().equals(QuarantineStore.SYSTEM_PLAYER)
+                ? "系统条目需要管理员权限"
+                : "该条目属于其他玩家，只能本人" + action + "或由管理员处理");
     }
 
     private static boolean hasLevel(ServerPlayer actor, int level) {

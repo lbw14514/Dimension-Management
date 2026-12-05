@@ -37,6 +37,7 @@ public final class RuntimeProfileLoader {
                 return new DimensionConfigLoader.LoadResult(configDir, Map.of(), List.copyOf(errors));
             }
             JsonObject root = rootElement.getAsJsonObject();
+            JsonObject defaultsContent = readDefaultsContent(root, normalized, errors);
 
             JsonElement version = root.get("schema_version");
             if (version == null
@@ -54,7 +55,7 @@ public final class RuntimeProfileLoader {
 
             int index = 0;
             for (JsonElement element : dimensionsElement.getAsJsonArray()) {
-                loadDimension(element, index++, normalized, dimensions, errors);
+                loadDimension(element, index++, normalized, defaultsContent, dimensions, errors);
             }
         } catch (Exception exception) {
             errors.add("读取运行时配置失败: " + exception.getMessage());
@@ -67,6 +68,7 @@ public final class RuntimeProfileLoader {
             JsonElement element,
             int index,
             Path profileFile,
+            JsonObject defaultsContent,
             Map<Identifier, DimensionConfig> dimensions,
             List<String> errors
     ) {
@@ -96,6 +98,11 @@ public final class RuntimeProfileLoader {
 
         boolean enabled = readBoolean(json, "enabled", true, label(index, idText), errors);
         String source = readString(json, "source", "managed");
+        if (!"managed".equals(source) && !"existing".equals(source)) {
+            // 拼写或大小写错误会让维度被静默跳过或整维度拒绝 直接报错
+            errors.add(label(index, idText) + ": source 只能是 managed 或 existing 实际为 " + source);
+            return;
+        }
         boolean override = readBoolean(json, "override", false, label(index, idText), errors);
         boolean structures = readBoolean(json, "structures", true, label(index, idText), errors);
         String worldPreset = readString(json, "world_preset", null);
@@ -108,6 +115,7 @@ public final class RuntimeProfileLoader {
         ContentPolicy content = readContent(
                 json,
                 source,
+                defaultsContent,
                 label(index, idText),
                 profileFile,
                 errors
@@ -186,6 +194,7 @@ public final class RuntimeProfileLoader {
     private static ContentPolicy readContent(
             JsonObject json,
             String source,
+            JsonObject defaultsContent,
             String label,
             Path profileFile,
             List<String> errors
@@ -193,13 +202,40 @@ public final class RuntimeProfileLoader {
         JsonElement element = json.get("content");
         if (element == null) {
             // existing 维度不写内容策略时保持原样，不要把原版世界全锁掉
-            return "existing".equals(source) ? ContentPolicy.allowAll() : ContentPolicy.denyAll();
+            if ("existing".equals(source)) {
+                return ContentPolicy.allowAll();
+            }
+            if (defaultsContent == null) {
+                return ContentPolicy.denyAll();
+            }
+            // 单文件根 defaults.content 给缺少 content 的 managed 维度做回退
+            return ContentPolicyJson.read(null, defaultsContent, profileFile, label, errors);
         }
         if (!element.isJsonObject()) {
             errors.add(label + ": content 必须是 JSON 对象");
             return "existing".equals(source) ? ContentPolicy.allowAll() : ContentPolicy.denyAll();
         }
         return ContentPolicyJson.read(element.getAsJsonObject(), null, profileFile, label, errors);
+    }
+
+    private static JsonObject readDefaultsContent(JsonObject root, Path profileFile, List<String> errors) {
+        JsonElement defaultsElement = root.get("defaults");
+        if (defaultsElement == null) {
+            return null;
+        }
+        if (!defaultsElement.isJsonObject()) {
+            errors.add(profileFile + ": defaults 必须是 JSON 对象");
+            return null;
+        }
+        JsonElement content = defaultsElement.getAsJsonObject().get("content");
+        if (content == null) {
+            return null;
+        }
+        if (!content.isJsonObject()) {
+            errors.add(profileFile + ": defaults.content 必须是 JSON 对象");
+            return null;
+        }
+        return content.getAsJsonObject();
     }
 
     private static String label(int index, String id) {

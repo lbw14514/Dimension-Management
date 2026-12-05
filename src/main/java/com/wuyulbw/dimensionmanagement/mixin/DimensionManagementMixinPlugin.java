@@ -40,27 +40,32 @@ public final class DimensionManagementMixinPlugin implements IMixinConfigPlugin 
         }
         String simpleName = mixinClassName.substring(PACKAGE.length());
         if (AE2.contains(simpleName)) {
-            return loaded("ae2");
+            return compatible("ae2", "26.1");
         }
         if (REFINED_STORAGE.contains(simpleName)) {
-            return loaded("refinedstorage");
+            return compatible("refinedstorage", "3.2");
         }
         if (PIPEZ.contains(simpleName)) {
-            return loaded("pipez");
+            return compatible("pipez", "1.2.31");
         }
         if (LOOTR.contains(simpleName)) {
-            return loaded("lootr");
+            return compatible("lootr", "1.23.38");
         }
         if (MEKANISM.contains(simpleName)) {
-            return loaded("mekanism");
+            return compatible("mekanism", "10.8");
         }
         return true;
     }
 
-    private static boolean loaded(String modId) {
+    private static boolean compatible(String modId, String versionPrefix) {
         FMLLoader loader = FMLLoader.getCurrentOrNull();
         LoadingModList list = loader == null ? null : loader.getLoadingModList();
-        return list != null && list.getModFileById(modId) != null;
+        if (list == null) {
+            return false;
+        }
+        var mod = list.getModFileById(modId);
+        // 目标方法变了宁可跳过兼容层，也不要让服务器启动崩
+        return mod != null && mod.versionString().startsWith(versionPrefix);
     }
 
     @Override

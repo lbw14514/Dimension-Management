@@ -264,7 +264,8 @@ public final class QuarantineStore extends SavedData {
         if (player != null && server != null) {
             boolean journaled = QuarantineJournal.write(server, entry, movedStacks, remaining, player);
             replaceEntry(entry, remaining);
-            PlayerStateCrashService.saveNow(player);
+            // 切维度返还发生在目标维度状态落地之后，这条 sidecar 必须写玩家当前维度
+            PlayerStateCrashService.saveNow(player, player.level().dimension().identifier());
             if (journaled) {
                 QuarantineJournal.clear(server);
             }

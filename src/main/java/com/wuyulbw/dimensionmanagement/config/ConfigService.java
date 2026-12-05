@@ -46,6 +46,11 @@ public final class ConfigService {
         return safeMode;
     }
 
+    // 只有成功加载过且不在安全模式时才允许生成数据包，避免空配置删掉已有维度
+    public boolean canGenerateDatapack() {
+        return hasSuccessfulLoad && !safeMode;
+    }
+
     public void enterSafeMode(String reason) {
         safeMode = true;
         RuntimeProfileService.setSafeMode(true);
@@ -87,7 +92,7 @@ public final class ConfigService {
                 configured.addAll(category.getValue().allow());
                 configured.addAll(category.getValue().deny());
                 for (String id : configured) {
-                    if (id.startsWith("#") || id.endsWith(":*")) {
+                    if (id.endsWith(":*")) {
                         continue;
                     }
                     Identifier key = Identifier.tryParse(id);
@@ -146,7 +151,18 @@ public final class ConfigService {
             } else {
                 DimensionConfigLoader.LoadResult legacy = new DimensionConfigLoader(configDir).load();
                 if (legacy.hasErrors()) {
-                    logErrors("旧配置迁移有错误", legacy);
+                    // 有错误时不导出单文件 半成品会丢掉解析失败的旧维度
+                    LOGGER.warn("旧配置迁移有错误 跳过单文件导出以保留旧维度");
+                    return applyFailure(legacy);
+                }
+                String invalidSource = firstInvalidSource(legacy);
+                if (invalidSource != null) {
+                    // 旧加载器不校验 source 先拦住 避免写出单文件后立刻又进安全模式
+                    return applyFailure(new DimensionConfigLoader.LoadResult(
+                            configDir,
+                            Map.of(),
+                            List.of(invalidSource)
+                    ));
                 }
                 RuntimeProfileWriter.export(configDir, legacy, server);
                 LOGGER.info("已生成运行时维度配置 {}", profile);
@@ -168,6 +184,15 @@ public final class ConfigService {
             return profile;
         }
         DimensionConfigLoader.LoadResult legacy = new DimensionConfigLoader(configDir).load();
+        if (legacy.hasErrors()) {
+            // 手动导出同样不能写出残缺单文件 否则会覆盖旧维度
+            throw new IOException("旧配置有 " + legacy.errors().size()
+                    + " 个错误 拒绝生成残缺单文件: " + legacy.errors().get(0));
+        }
+        String invalidSource = firstInvalidSource(legacy);
+        if (invalidSource != null) {
+            throw new IOException("旧配置有非法 source 拒绝生成残缺单文件: " + invalidSource);
+        }
         return RuntimeProfileWriter.export(configDir, legacy, server);
     }
 
@@ -240,6 +265,16 @@ public final class ConfigService {
 
     private static DimensionConfigLoader.LoadResult emptyResult(DimensionConfigLoader.LoadResult loaded) {
         return new DimensionConfigLoader.LoadResult(loaded.configDir(), Map.of(), loaded.errors());
+    }
+
+    private static String firstInvalidSource(DimensionConfigLoader.LoadResult loaded) {
+        for (DimensionConfig config : loaded.dimensions().values()) {
+            String source = config.source();
+            if (!"managed".equals(source) && !"existing".equals(source)) {
+                return config.id() + ": source 只能是 managed 或 existing 实际为 " + source;
+            }
+        }
+        return null;
     }
 
     private static void logErrors(String prefix, DimensionConfigLoader.LoadResult loaded) {

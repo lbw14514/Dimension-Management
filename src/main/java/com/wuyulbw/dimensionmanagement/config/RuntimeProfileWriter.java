@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -130,7 +131,13 @@ public final class RuntimeProfileWriter {
     }
 
     private static JsonObject readProfile(Path file) throws IOException {
-        JsonElement element = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
+        JsonElement element;
+        try {
+            element = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8));
+        } catch (JsonParseException exception) {
+            // 损坏的 JSON 必须走可恢复路径，不能让服务器启动直接抛 Runtime
+            throw new IOException("运行时配置 JSON 解析失败: " + exception.getMessage(), exception);
+        }
         if (!element.isJsonObject()) {
             throw new IOException("根节点必须是 JSON 对象");
         }

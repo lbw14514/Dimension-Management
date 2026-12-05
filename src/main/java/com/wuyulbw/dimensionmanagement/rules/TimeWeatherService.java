@@ -38,6 +38,10 @@ public final class TimeWeatherService {
         if (config == null) {
             return;
         }
+        // 禁用的维度不强制时间
+        if (!config.enabled()) {
+            return;
+        }
         JsonElement time = config.rules().get("time");
         if (time == null || !time.isJsonPrimitive() || !time.getAsJsonPrimitive().isNumber()) {
             return;
@@ -48,6 +52,7 @@ public final class TimeWeatherService {
         }
         var clock = level.dimensionTypeRegistration().value().defaultClock().orElse(null);
         if (clock != null) {
+            // 坑：维度类型共享时钟时这里会同时改动同钟维度 26.1.2 没有逐维度独立时钟 API
             level.getServer().clockManager().setTotalTicks(clock, value);
         }
     }
@@ -58,11 +63,12 @@ public final class TimeWeatherService {
 
     public static WeatherData weatherFor(ServerLevel level) {
         ConfigService service = configService;
-        if (service == null) {
+        if (service == null || RuntimeProfileService.isSafeMode()) {
             return null;
         }
         DimensionConfig config = service.result().dimensions().get(level.dimension().identifier());
-        if (config == null) {
+        if (config == null || !config.enabled()) {
+            WEATHER.remove(level.dimension().identifier());
             return null;
         }
         String mode = weatherMode(config.rules());

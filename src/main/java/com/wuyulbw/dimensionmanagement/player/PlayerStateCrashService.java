@@ -6,6 +6,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -15,7 +16,8 @@ public final class PlayerStateCrashService {
     private static final int SAVE_INTERVAL_TICKS = 20;
 
     public void register() {
-        NeoForge.EVENT_BUS.addListener(this::onChangedDimension);
+        // 切维度时先按来源维度落盘，此时玩家背包和状态还是来源维度的内容
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, this::onChangedDimension);
         NeoForge.EVENT_BUS.addListener(this::onLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onClone);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
@@ -58,7 +60,12 @@ public final class PlayerStateCrashService {
     }
 
     public static void saveNow(ServerPlayer player) {
-        save(player, player.level().dimension().identifier());
+        saveNow(player, player.level().dimension().identifier());
+    }
+
+    // 调用方明确这份状态属于哪个维度时用这个重载，避免事件期间 level 和背包状态不同步
+    public static void saveNow(ServerPlayer player, Identifier dimension) {
+        save(player, dimension);
     }
 
     private static void save(ServerPlayer player, Identifier dimension) {

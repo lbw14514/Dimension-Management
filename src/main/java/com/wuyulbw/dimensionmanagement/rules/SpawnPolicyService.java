@@ -44,6 +44,10 @@ public final class SpawnPolicyService {
             event.setSpawnCancelled(true);
             return;
         }
+        // 刷怪规则属于运行时规则 禁用的维度不应用 内容策略仍按配置过滤
+        if (!config.enabled()) {
+            return;
+        }
 
         JsonElement spawnElement = config.rules().get("spawn");
         if (spawnElement == null || !spawnElement.isJsonObject()) {

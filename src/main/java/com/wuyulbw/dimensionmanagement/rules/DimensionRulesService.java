@@ -29,6 +29,10 @@ public final class DimensionRulesService {
         Map<Identifier, Difficulty> newDifficulties = new HashMap<>();
 
         for (DimensionConfig config : result.dimensions().values()) {
+            // 禁用的维度不参与运行时规则 否则会覆盖全局设置
+            if (!config.enabled()) {
+                continue;
+            }
             JsonObject ruleConfig = config.rules();
             JsonElement gameRulesElement = ruleConfig.get("gamerules");
             boolean hasGameRules = gameRulesElement != null
@@ -85,7 +89,10 @@ public final class DimensionRulesService {
 
     private static boolean hasSpawnRules(JsonObject spawn) {
         return spawn != null
-                && (spawn.has("patrols") || spawn.has("phantoms") || spawn.has("wandering_trader"));
+                && (spawn.has("monsters")
+                || spawn.has("patrols")
+                || spawn.has("phantoms")
+                || spawn.has("wandering_traders"));
     }
 
     private static void applySpawnRules(GameRules target, JsonObject spawn) {
@@ -94,7 +101,7 @@ public final class DimensionRulesService {
         applyBooleanRule(target, spawn.get("phantoms"), "spawn_phantoms", "do_insomnia", "doInsomnia");
         applyBooleanRule(
                 target,
-                spawn.get("wandering_trader"),
+                spawn.get("wandering_traders"),
                 "spawn_wandering_traders",
                 "do_trader_spawning",
                 "doTraderSpawning"

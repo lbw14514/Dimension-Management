@@ -1,27 +1,31 @@
 package com.wuyulbw.dimensionmanagement.compat.ae2;
 
 import com.wuyulbw.dimensionmanagement.compat.network.NetworkPolicy;
+import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.annotation.Nullable;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.Fluid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public final class Ae2NetworkHooks {
     private static final Logger LOGGER = LoggerFactory.getLogger("dimensionmanagement/ae2");
-    private static final Map<Object, Identifier> STORAGE_DIMENSIONS = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Object, Set<Identifier>> STORAGE_DIMENSIONS =
+            Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<String, Method> METHODS = new ConcurrentHashMap<>();
     private static final Map<String, Optional<Field>> FIELDS = new ConcurrentHashMap<>();
 
@@ -32,16 +36,27 @@ public final class Ae2NetworkHooks {
         Object storage = field(storageService, "storage");
         Identifier dimension = dimensionOfNode(node);
         if (storage != null && dimension != null) {
-            STORAGE_DIMENSIONS.put(storage, dimension);
+            // 量子网络桥会把多个维度并进同一个网格，单值记录会被后加入节点覆盖
+            STORAGE_DIMENSIONS.computeIfAbsent(storage, ignored -> ConcurrentHashMap.newKeySet())
+                    .add(dimension);
         }
     }
 
     public static boolean allowsInsert(Object storage, Object key, @Nullable Object source) {
-        Identifier dimension = dimensionOfSource(source);
-        if (dimension == null) {
-            dimension = STORAGE_DIMENSIONS.get(storage);
+        // 来源维度、以及网格里所有存储节点所在维度都要放行
+        if (!allows(key, dimensionOfSource(source))) {
+            return false;
         }
-        return allows(key, dimension);
+        Set<Identifier> dimensions = STORAGE_DIMENSIONS.get(storage);
+        if (dimensions == null) {
+            return true;
+        }
+        for (Identifier dimension : dimensions) {
+            if (!allows(key, dimension)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static boolean allowsExtract(Object storage, Object key, @Nullable Object source) {
@@ -49,8 +64,8 @@ public final class Ae2NetworkHooks {
     }
 
     public static void filterAvailable(Object storage, Object counter) {
-        Identifier dimension = STORAGE_DIMENSIONS.get(storage);
-        if (dimension == null || counter == null) {
+        Set<Identifier> dimensions = STORAGE_DIMENSIONS.get(storage);
+        if (dimensions == null || dimensions.isEmpty() || counter == null) {
             return;
         }
         Object keys = invoke(counter, "keySet");
@@ -58,12 +73,18 @@ public final class Ae2NetworkHooks {
             return;
         }
         try {
-            Iterator<?> iterator = iterable.iterator();
-            while (iterator.hasNext()) {
-                Object key = iterator.next();
-                if (!allows(key, dimension)) {
-                    iterator.remove();
+            // keySet 是副本，iterator.remove 改不到原计数器，先收集再按 key 删除
+            List<Object> denied = new ArrayList<>();
+            for (Object key : iterable) {
+                for (Identifier dimension : dimensions) {
+                    if (!allows(key, dimension)) {
+                        denied.add(key);
+                        break;
+                    }
                 }
+            }
+            for (Object key : denied) {
+                removeKey(counter, key);
             }
         } catch (RuntimeException exception) {
             LOGGER.debug("AE2 网络列表过滤失败", exception);
@@ -76,22 +97,24 @@ public final class Ae2NetworkHooks {
         }
         String type = key.getClass().getName();
         if (type.equals("appeng.api.stacks.AEFluidKey")) {
+            if (!NetworkPolicy.allowsNetwork(dimension, "fluid")) {
+                return false;
+            }
             Object fluid = invoke(key, "getFluid");
-            return !(fluid instanceof net.minecraft.world.level.material.Fluid value)
-                    || NetworkPolicy.allowsFluid(dimension, value);
+            return !(fluid instanceof Fluid value) || NetworkPolicy.allowsFluid(dimension, value);
         }
         if (!type.equals("appeng.api.stacks.AEItemKey")) {
-            return true;
+            // 非物品/流体键没有细分开关，但仍要受 isolation.network 总开关约束
+            return NetworkPolicy.allowsNetwork(dimension, "all");
+        }
+        if (!NetworkPolicy.allowsNetwork(dimension, "items")) {
+            return false;
         }
         Identifier itemId = itemId(key);
         if (itemId == null) {
             return true;
         }
-        return com.wuyulbw.dimensionmanagement.content.ContentPolicyService.allowed(
-                dimension,
-                itemId,
-                com.wuyulbw.dimensionmanagement.content.ContentPolicyService.CATEGORY_ITEMS
-        );
+        return ContentPolicyService.allowed(dimension, itemId, ContentPolicyService.CATEGORY_ITEMS);
     }
 
     @Nullable
@@ -138,6 +161,26 @@ public final class Ae2NetworkHooks {
             return optional.orElse(null);
         }
         return value;
+    }
+
+    private static void removeKey(Object counter, Object key) {
+        Method method = METHODS.computeIfAbsent(counter.getClass().getName() + "#removeOne", name -> {
+            for (Method candidate : counter.getClass().getMethods()) {
+                if (candidate.getName().equals("remove") && candidate.getParameterCount() == 1) {
+                    candidate.setAccessible(true);
+                    return candidate;
+                }
+            }
+            return null;
+        });
+        if (method == null) {
+            return;
+        }
+        try {
+            method.invoke(counter, key);
+        } catch (ReflectiveOperationException exception) {
+            LOGGER.debug("AE2 网络列表条目移除失败", exception);
+        }
     }
 
     @Nullable

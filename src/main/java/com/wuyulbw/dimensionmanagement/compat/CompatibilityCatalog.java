@@ -12,7 +12,7 @@ public final class CompatibilityCatalog {
             new Entry("Balm", "balm", "Waystones 依赖，随 Waystones 加载", "无直接 hook"),
             new Entry("Shogi", "shogi", "Waystones 依赖，随 Waystones 加载", "无直接 hook"),
             new Entry("Curios", "curios", "逐维度饰品栏、sidecar 崩溃恢复", "已实现，未实机"),
-            new Entry("FTB Quests", "ftbquests", "奖励发放后清洗并进暂存区", "兼容，未实机"),
+            new Entry("FTB Quests", "ftbquests", "奖励发放前取消并记录，不进背包", "兼容，未实机"),
             new Entry("FTB Teams", "ftbteams", "团队数据全局，没有直接 hook", "靠内容策略和审计"),
             new Entry("Create", "create", "内容策略和审计；26.1.2 无发布，不能接管 contraption", "部分，版本不支持"),
             new Entry("Sophisticated Backpacks", "sophisticatedbackpacks", "物品能力嵌套清洗", "部分"),

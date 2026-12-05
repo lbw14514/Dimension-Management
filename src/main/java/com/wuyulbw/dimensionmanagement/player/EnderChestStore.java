@@ -120,9 +120,24 @@ public final class EnderChestStore extends SavedData {
 
     public void save(UUID player, Identifier dimension, List<ItemStack> stacks) {
         String key = key(player, dimension);
-        inventories.put(key, copyStacks(stacks));
-        // 玩家已保存当前内容，旧槽位的原始数据不能再覆盖它
-        rawSlots.remove(key);
+        List<ItemStack> copy = copyStacks(stacks);
+        inventories.put(key, copy);
+        // 未知物品在列表里只是空占位，只有被真实非空物品覆盖的槽位才丢弃原始 NBT
+        Map<Integer, Dynamic<?>> raw = rawSlots.get(key);
+        if (raw != null) {
+            Map<Integer, Dynamic<?>> retained = new LinkedHashMap<>();
+            for (Map.Entry<Integer, Dynamic<?>> entry : raw.entrySet()) {
+                int index = entry.getKey();
+                if (index < copy.size() && copy.get(index).isEmpty()) {
+                    retained.put(index, entry.getValue());
+                }
+            }
+            if (retained.isEmpty()) {
+                rawSlots.remove(key);
+            } else {
+                rawSlots.put(key, Map.copyOf(retained));
+            }
+        }
         setDirty();
     }
 

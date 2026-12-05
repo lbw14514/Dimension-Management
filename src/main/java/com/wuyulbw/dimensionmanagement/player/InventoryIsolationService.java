@@ -5,14 +5,16 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 public final class InventoryIsolationService {
     public void register() {
-        NeoForge.EVENT_BUS.addListener(this::onLoggedIn);
+        // 登录和切维度都先于 InventorySanitizer 的 LOWEST 监听，保证清洗看到的是目标维度状态
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, this::onLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onLoggedOut);
-        NeoForge.EVENT_BUS.addListener(this::onChangedDimension);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, this::onChangedDimension);
         NeoForge.EVENT_BUS.addListener(this::onClone);
     }
 
