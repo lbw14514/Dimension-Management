@@ -34,11 +34,15 @@
 ```json
 {
   "schema_version": 2,
+  "player_scan": { "exempt_permission_level": 0 },
   "server": {},
   "defaults": {},
   "dimensions": []
 }
 ```
+
+- `player_scan.exempt_permission_level` 写 0 到 4，权限等级达到这个值的管理员跳过玩家物品扫描；0 关闭，安全模式不豁免。
+- 豁免只作用于背包、饰品、末影箱、宠物和坐骑、装备，世界容器照常审计。
 
 ### 维度字段
 

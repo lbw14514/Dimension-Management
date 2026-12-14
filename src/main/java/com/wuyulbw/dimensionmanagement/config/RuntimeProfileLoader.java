@@ -24,6 +24,7 @@ public final class RuntimeProfileLoader {
         Path configDir = normalized.getParent();
         List<String> errors = new ArrayList<>();
         Map<Identifier, DimensionConfig> dimensions = new LinkedHashMap<>();
+        int scanExemptPermissionLevel = 0;
 
         if (!Files.isRegularFile(normalized)) {
             errors.add("运行时配置不存在: " + normalized);
@@ -38,6 +39,7 @@ public final class RuntimeProfileLoader {
             }
             JsonObject root = rootElement.getAsJsonObject();
             JsonObject defaultsContent = readDefaultsContent(root, normalized, errors);
+            scanExemptPermissionLevel = readScanExemptPermission(root, normalized, errors);
 
             JsonElement version = root.get("schema_version");
             if (version == null
@@ -61,7 +63,35 @@ public final class RuntimeProfileLoader {
             errors.add("读取运行时配置失败: " + exception.getMessage());
         }
 
-        return new DimensionConfigLoader.LoadResult(configDir, Map.copyOf(dimensions), List.copyOf(errors));
+        return new DimensionConfigLoader.LoadResult(
+                configDir, Map.copyOf(dimensions), List.copyOf(errors), scanExemptPermissionLevel
+        );
+    }
+
+    // 0 表示谁都不豁免；0 到 4 对应原版权限等级 ALL 到 OWNERS
+    private static int readScanExemptPermission(JsonObject root, Path file, List<String> errors) {
+        JsonElement element = root.get("player_scan");
+        if (element == null) {
+            return 0;
+        }
+        if (!element.isJsonObject()) {
+            errors.add(file + ": player_scan 必须是 JSON 对象");
+            return 0;
+        }
+        JsonElement value = element.getAsJsonObject().get("exempt_permission_level");
+        if (value == null) {
+            return 0;
+        }
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+            errors.add(file + ": player_scan.exempt_permission_level 必须是 0 到 4 的整数");
+            return 0;
+        }
+        int level = value.getAsInt();
+        if (level < 0 || level > 4) {
+            errors.add(file + ": player_scan.exempt_permission_level 必须是 0 到 4 的整数");
+            return 0;
+        }
+        return level;
     }
 
     private static void loadDimension(

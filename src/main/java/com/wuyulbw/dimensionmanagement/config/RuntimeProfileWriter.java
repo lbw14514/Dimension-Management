@@ -44,6 +44,10 @@ public final class RuntimeProfileWriter {
         root.addProperty("generated_at", Instant.now().toString());
         root.add("server", environment.toJson());
 
+        JsonObject playerScan = new JsonObject();
+        playerScan.addProperty("exempt_permission_level", 0);
+        root.add("player_scan", playerScan);
+
         JsonObject defaults = new JsonObject();
         defaults.add("content", readLegacyDefaults(configDir));
         root.add("defaults", defaults);

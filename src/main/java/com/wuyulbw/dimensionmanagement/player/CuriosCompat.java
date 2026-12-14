@@ -1,9 +1,9 @@
 package com.wuyulbw.dimensionmanagement.player;
 
 import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
+import com.wuyulbw.dimensionmanagement.content.NestedItemSanitizer;
 import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
 import java.util.UUID;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -184,7 +184,7 @@ public final class CuriosCompat {
 
     private static int sanitize(ServerPlayer player, Identifier dimension, ICuriosItemHandler handler) {
         // 安全模式说明配置不可信，此时按策略移动玩家饰品会把全部饰品误暂存
-        if (policy == null || policy.isSafeMode()) {
+        if (policy == null || policy.isSafeMode() || policy.isScanExempt(player)) {
             return 0;
         }
         MinecraftServer server = player.level().getServer();
@@ -194,8 +194,8 @@ public final class CuriosCompat {
         QuarantineStore quarantine = QuarantineStore.get(server);
         int moved = 0;
         for (ICurioStacksHandler stacksHandler : handler.getCurios().values()) {
-            moved += sanitizeStacks(player, dimension, quarantine, stacksHandler.getStacks());
-            moved += sanitizeStacks(player, dimension, quarantine, stacksHandler.getCosmeticStacks());
+            moved += sanitizeStacks(player, quarantine, stacksHandler.getStacks());
+            moved += sanitizeStacks(player, quarantine, stacksHandler.getCosmeticStacks());
         }
         if (moved > 0) {
             player.sendOverlayMessage(Component.translatable(
@@ -204,7 +204,7 @@ public final class CuriosCompat {
         return moved;
     }
 
-    private static int sanitizeStacks(ServerPlayer player, Identifier dimension, QuarantineStore quarantine,
+    private static int sanitizeStacks(ServerPlayer player, QuarantineStore quarantine,
                                       IDynamicStackHandler stacks) {
         int moved = 0;
         for (int slot = 0; slot < stacks.getSlots(); slot++) {
@@ -212,13 +212,22 @@ public final class CuriosCompat {
             if (stack.isEmpty()) {
                 continue;
             }
-            Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-            if (id == null || policy.isAllowed(player.level(), id, ContentPolicyService.CATEGORY_ITEMS)) {
+            // 饰品也要按嵌套容器扫，不能只看顶层物品 ID
+            NestedItemSanitizer.Result result = NestedItemSanitizer.sanitizeStack(
+                    player.level(),
+                    player,
+                    stack,
+                    policy,
+                    quarantine,
+                    "curios",
+                    true,
+                    NestedItemSanitizer.MAX_DEPTH
+            );
+            if (result.removed() == 0) {
                 continue;
             }
-            stacks.setStackInSlot(slot, ItemStack.EMPTY);
-            quarantine.quarantine(player, dimension, stack.copy(), "curios");
-            moved++;
+            stacks.setStackInSlot(slot, result.stack());
+            moved += result.removed();
         }
         return moved;
     }

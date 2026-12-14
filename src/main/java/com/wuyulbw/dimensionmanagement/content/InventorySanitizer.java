@@ -47,6 +47,9 @@ public final class InventorySanitizer {
 
     private void onPlayerTick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer player && player.tickCount % SCAN_INTERVAL_TICKS == 0) {
+            if (policy.isScanExempt(player)) {
+                return;
+            }
             sanitize(player);
             releaseAllowed(player);
         }
@@ -54,6 +57,9 @@ public final class InventorySanitizer {
 
     private void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            if (policy.isScanExempt(player)) {
+                return;
+            }
             sanitize(player);
             releaseAllowed(player);
         }
@@ -61,6 +67,9 @@ public final class InventorySanitizer {
 
     private void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            if (policy.isScanExempt(player)) {
+                return;
+            }
             sanitize(player);
             releaseAllowed(player);
         }
@@ -68,12 +77,18 @@ public final class InventorySanitizer {
 
     private void onCrafted(PlayerEvent.ItemCraftedEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            if (policy.isScanExempt(player)) {
+                return;
+            }
             sanitize(player);
         }
     }
 
     private void onTrade(TradeWithVillagerEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            if (policy.isScanExempt(player)) {
+                return;
+            }
             sanitize(player);
         }
     }
@@ -103,6 +118,7 @@ public final class InventorySanitizer {
         QuarantineStore store = QuarantineStore.get(server);
         int moved = 0;
 
+        boolean exempt = policy.isScanExempt(player);
         for (Slot slot : menu.slots) {
             if (slot instanceof ResultSlot || slot instanceof MerchantResultSlot) {
                 continue;
@@ -113,6 +129,10 @@ public final class InventorySanitizer {
             }
             boolean playerOwned = slot.container == player.getInventory()
                     || slot.container == player.getEnderChestInventory();
+            // 豁免只管玩家自己的物品，打开的容器照常扫
+            if (exempt && playerOwned) {
+                continue;
+            }
             NestedItemSanitizer.Result result = NestedItemSanitizer.sanitizeStack(
                     player.level(),
                     player,
@@ -141,6 +161,9 @@ public final class InventorySanitizer {
     }
 
     public int sanitize(ServerPlayer player) {
+        if (policy.isScanExempt(player)) {
+            return 0;
+        }
         int moved = sanitizeContainer(player, player.getInventory(), "inventory");
         moved += sanitizeNearbyInventories(player);
         if (player.tickCount % 100 == 0) {

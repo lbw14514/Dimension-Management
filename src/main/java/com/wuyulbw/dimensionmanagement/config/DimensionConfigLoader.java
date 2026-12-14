@@ -240,8 +240,17 @@ public final class DimensionConfigLoader {
     public record LoadResult(
             Path configDir,
             Map<Identifier, DimensionConfig> dimensions,
-            List<String> errors
+            List<String> errors,
+            int scanExemptPermissionLevel
     ) {
+        public LoadResult(
+                Path configDir,
+                Map<Identifier, DimensionConfig> dimensions,
+                List<String> errors
+        ) {
+            this(configDir, dimensions, errors, 0);
+        }
+
         public boolean hasErrors() {
             return !errors.isEmpty();
         }

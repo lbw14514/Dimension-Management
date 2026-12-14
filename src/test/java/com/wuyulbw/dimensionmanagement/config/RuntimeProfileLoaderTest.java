@@ -136,6 +136,40 @@ class RuntimeProfileLoaderTest {
     }
 
     @Test
+    void readsPlayerScanExemptPermissionLevel() throws Exception {
+        Path profile = this.tempDir.resolve("runtime-dimensions.json");
+        Files.writeString(profile, """
+                {
+                  "schema_version": 2,
+                  "dimensions": [],
+                  "player_scan": { "exempt_permission_level": 2 }
+                }
+                """, StandardCharsets.UTF_8);
+
+        DimensionConfigLoader.LoadResult result = RuntimeProfileLoader.load(profile);
+
+        assertFalse(result.hasErrors(), result.errors().toString());
+        assertEquals(2, result.scanExemptPermissionLevel());
+    }
+
+    @Test
+    void rejectsOutOfRangeExemptPermissionLevel() throws Exception {
+        Path profile = this.tempDir.resolve("runtime-dimensions.json");
+        Files.writeString(profile, """
+                {
+                  "schema_version": 2,
+                  "dimensions": [],
+                  "player_scan": { "exempt_permission_level": 9 }
+                }
+                """, StandardCharsets.UTF_8);
+
+        DimensionConfigLoader.LoadResult result = RuntimeProfileLoader.load(profile);
+
+        assertTrue(result.errors().stream().anyMatch(error -> error.contains("exempt_permission_level")));
+        assertEquals(0, result.scanExemptPermissionLevel());
+    }
+
+    @Test
     void missingFileReportsError() {
         DimensionConfigLoader.LoadResult result = RuntimeProfileLoader.load(
                 this.tempDir.resolve("missing.json")

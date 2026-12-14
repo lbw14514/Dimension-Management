@@ -46,6 +46,10 @@ public final class ConfigService {
         return safeMode;
     }
 
+    public int playerScanExemptPermissionLevel() {
+        return result.scanExemptPermissionLevel();
+    }
+
     // 只有成功加载过且不在安全模式时才允许生成数据包，避免空配置删掉已有维度
     public boolean canGenerateDatapack() {
         return hasSuccessfulLoad && !safeMode;

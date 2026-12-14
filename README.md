@@ -110,6 +110,7 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
 ```json
 {
   "schema_version": 2,
+  "player_scan": { "exempt_permission_level": 2 },
   "dimensions": [
     {
       "id": "dimensionmanagement:sky_realm",
@@ -143,6 +144,7 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
 - `content.default` 建议先设 `deny`，再按模组或 ID 放行。
 - `content` 里的 ID 只支持精确 ID 和 `modid:*`，不支持 `#tag`。
 - `content.storage_scan` 声明存储容器，写物品、方块或实体 ID；模组按 NBT 深扫并把违禁物品移进暂存区，和普通容器行为一致。
+- `player_scan.exempt_permission_level` 写 0 到 4，权限等级达到这个值的管理员跳过玩家物品扫描（背包、饰品、末影箱、宠物和坐骑、装备），世界里的容器照常审计；0 表示谁都不豁免，安全模式不豁免。
 - `state.effects.deny` 按维度禁用药水效果，精确 ID 和 `modid:*` 都支持；`allow` 非空时变成白名单。`state.natural_regeneration` 控制该维度自然回血。
 - `isolation.network=false` 会阻断 AE2、Refined Storage、Mekanism 量子纠缠器和 Pipez 的网络传输。
 - `travel.allow_outgoing`、`travel.allow_incoming` 对所有跨维度事件生效。

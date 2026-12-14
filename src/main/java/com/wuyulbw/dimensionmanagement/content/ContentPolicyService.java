@@ -7,6 +7,9 @@ import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
 
@@ -80,6 +83,25 @@ public final class ContentPolicyService {
                 level.dimension().identifier()
         );
         return config != null && config.content() != null && config.content().isDeclaredStorage(id);
+    }
+
+    // 权限等级达到配置值的管理员跳过玩家物品扫描；安全模式不豁免
+    public boolean isScanExempt(ServerPlayer player) {
+        if (configService.isSafeMode()) {
+            return false;
+        }
+        int level = configService.playerScanExemptPermissionLevel();
+        if (level <= 0) {
+            return false;
+        }
+        PermissionSet permissions = player.permissions();
+        return switch (level) {
+            case 1 -> permissions.hasPermission(Permissions.COMMANDS_MODERATOR);
+            case 2 -> permissions.hasPermission(Permissions.COMMANDS_GAMEMASTER);
+            case 3 -> permissions.hasPermission(Permissions.COMMANDS_ADMIN);
+            case 4 -> permissions.hasPermission(Permissions.COMMANDS_OWNER);
+            default -> false;
+        };
     }
 
     public boolean explicitlyDenied(Level level, Identifier id, String category) {

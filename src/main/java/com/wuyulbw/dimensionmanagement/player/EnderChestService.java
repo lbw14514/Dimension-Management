@@ -200,7 +200,8 @@ public final class EnderChestService {
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             ItemStack stack = slot < stacks.size() ? stacks.get(slot).copy() : ItemStack.EMPTY;
             // 安全模式跳过清洗，和 InventorySanitizer、CuriosCompat 保持一致
-            if (store != null && !stack.isEmpty() && !policy.isSafeMode()) {
+            if (store != null && !stack.isEmpty()
+                    && !policy.isSafeMode() && !policy.isScanExempt(player)) {
                 NestedItemSanitizer.Result result = NestedItemSanitizer.sanitizeStack(
                         player.level(),
                         player,
