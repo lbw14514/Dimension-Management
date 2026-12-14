@@ -55,6 +55,7 @@
 | `seed` | 字符串或 `null` |
 | `rules` | 难度、游戏模式、刷怪、时间、天气、清理、游戏规则 |
 | `content` | 内容策略 |
+| `state` | 按维度禁药水效果和自然回血 |
 | `isolation` | 网络隔离开关 |
 | `travel` | 传送方向开关 |
 
@@ -135,6 +136,24 @@ flat 的方块 ID 只在服务端启动时校验。
 - 只认 `id + count + components` 形状的物品节点，模组自己包装的格式扫不到。
 - 方块实体和实体是整体 NBT 回写，失败会回滚原数据；保守起见先小范围声明验证。
 - 已实现 `Container` 或 NeoForge 物品能力的容器不需要声明，本来就会扫。
+
+### 按维度禁用状态
+
+```json
+"state": {
+  "natural_regeneration": false,
+  "effects": {
+    "allow": [],
+    "deny": ["minecraft:regeneration", "somemod:*"]
+  }
+}
+```
+
+- `effects.deny` 支持精确 ID 和 `modid:*`，命中就禁用；进入维度时剔除已有药水，并阻止再次获得。
+- `effects.allow` 非空时变成白名单，只有列出的效果能用，`deny` 仍然优先。
+- `natural_regeneration` 不写就继承，`false` 关闭该维度自然回血。
+- 生命、饥饿、饱和度、经验、药水效果本来就按维度各存各的。
+- 这条还没在真实客户端验证。
 
 ## 5. 规则
 

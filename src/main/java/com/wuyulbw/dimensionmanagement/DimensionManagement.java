@@ -21,8 +21,8 @@ import com.wuyulbw.dimensionmanagement.player.EnderChestService;
 import com.wuyulbw.dimensionmanagement.player.InventoryIsolationService;
 import com.wuyulbw.dimensionmanagement.player.InventoryStateStore;
 import com.wuyulbw.dimensionmanagement.player.PlayerStateCrashService;
-import com.wuyulbw.dimensionmanagement.player.PlayerVitalsService;
-import com.wuyulbw.dimensionmanagement.player.PlayerVitalsStore;
+import com.wuyulbw.dimensionmanagement.player.PlayerStateService;
+import com.wuyulbw.dimensionmanagement.player.PlayerVitalsService;import com.wuyulbw.dimensionmanagement.player.PlayerVitalsStore;
 import com.wuyulbw.dimensionmanagement.rules.DimensionModeService;
 import com.wuyulbw.dimensionmanagement.rules.DimensionRulesService;
 import com.wuyulbw.dimensionmanagement.rules.SpawnPolicyService;
@@ -52,6 +52,7 @@ public final class DimensionManagement {
     private final EnderChestService enderChestService;
     private final InventoryIsolationService inventoryIsolationService;
     private final PlayerVitalsService playerVitalsService;
+    private final PlayerStateService playerStateService;
     private final DimensionModeService dimensionModeService;
     private final SpawnPolicyService spawnPolicyService;
     private final TimeWeatherService timeWeatherService;
@@ -71,6 +72,8 @@ public final class DimensionManagement {
         this.inventoryIsolationService.register();
         this.playerVitalsService = new PlayerVitalsService();
         this.playerVitalsService.register();
+        this.playerStateService = new PlayerStateService(configService);
+        this.playerStateService.register();
         this.enderChestService = new EnderChestService(contentPolicyService);
         this.enderChestService.register();
         this.inventorySanitizer = new InventorySanitizer(contentPolicyService);

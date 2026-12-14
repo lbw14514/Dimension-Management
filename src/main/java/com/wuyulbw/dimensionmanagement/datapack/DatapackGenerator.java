@@ -363,6 +363,7 @@ public final class DatapackGenerator {
                 config.seed(),
                 config.rules(),
                 config.content(),
+                config.state(),
                 config.isolation(),
                 config.travel(),
                 config.sourceFile()

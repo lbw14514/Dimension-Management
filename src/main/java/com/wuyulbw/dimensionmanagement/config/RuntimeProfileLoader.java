@@ -120,6 +120,10 @@ public final class RuntimeProfileLoader {
                 profileFile,
                 errors
         );
+        JsonObject stateJson = readObject(json, "state", label(index, idText), errors);
+        PlayerStatePolicy state = stateJson.size() == 0
+                ? null
+                : StatePolicyJson.read(stateJson, profileFile, label(index, idText), errors);
 
         dimensions.put(id, new DimensionConfig(
                 id,
@@ -133,6 +137,7 @@ public final class RuntimeProfileLoader {
                 seed,
                 rules,
                 content,
+                state,
                 isolation,
                 travel,
                 profileFile

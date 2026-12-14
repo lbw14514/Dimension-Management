@@ -99,14 +99,14 @@ public final class ContentPolicyJson {
             if (categoryObject == null) {
                 continue;
             }
-            Set<String> allow = readStringSet(categoryObject, "allow", prefix, category, errors);
-            Set<String> deny = readStringSet(categoryObject, "deny", prefix, category, errors);
+            Set<String> allow = readIds(categoryObject, "allow", prefix, "content." + category, errors);
+            Set<String> deny = readIds(categoryObject, "deny", prefix, "content." + category, errors);
             if (!allow.isEmpty() || !deny.isEmpty()) {
                 categories.put(category, new ContentPolicy.CategoryPolicy(Set.copyOf(allow), Set.copyOf(deny)));
             }
         }
 
-        Set<String> scan = readScan(effective, prefix, errors);
+        Set<String> scan = readIds(effective, STORAGE_SCAN, prefix, "content", errors);
 
         return new ContentPolicy(
                 defaultRule,
@@ -172,66 +172,37 @@ public final class ContentPolicyJson {
         return rule;
     }
 
-    private static Set<String> readStringSet(
+    // 供 content 和 state 共用：只接受精确 ID 和 namespace:*，拒绝 #tag
+    static Set<String> readIds(
             JsonObject object,
             String key,
             String prefix,
-            String category,
+            String fieldPath,
             List<String> errors
     ) {
         JsonElement element = object.get(key);
         if (element == null) {
             return Set.of();
         }
+        String label = prefix + ": " + fieldPath + "." + key;
         if (!element.isJsonArray()) {
-            errors.add(prefix + ": content." + category + "." + key + " 必须是数组");
+            errors.add(label + " 必须是数组");
             return Set.of();
         }
         Set<String> values = new LinkedHashSet<>();
         for (JsonElement entry : element.getAsJsonArray()) {
             if (!isString(entry)) {
-                errors.add(prefix + ": content." + category + "." + key + " 只能包含字符串");
+                errors.add(label + " 只能包含字符串");
                 continue;
             }
             String value = entry.getAsString();
             if (value.startsWith("#")) {
                 // 还没实现 tag 匹配 明确拒绝 避免配置看起来生效实际永远不匹配
-                errors.add(prefix + ": content." + category + "." + key
-                        + " 不支持标签 " + value + " 请改用 namespace:* 或精确 ID");
+                errors.add(label + " 不支持标签 " + value + " 请改用 namespace:* 或精确 ID");
                 continue;
             }
             if (!isValidContentId(value)) {
-                errors.add(prefix + ": content." + category + "." + key + " 非法 ID " + value);
-                continue;
-            }
-            values.add(value);
-        }
-        return values;
-    }
-
-    private static Set<String> readScan(JsonObject object, String prefix, List<String> errors) {
-        JsonElement element = object.get(STORAGE_SCAN);
-        if (element == null) {
-            return Set.of();
-        }
-        if (!element.isJsonArray()) {
-            errors.add(prefix + ": content." + STORAGE_SCAN + " 必须是数组");
-            return Set.of();
-        }
-        Set<String> values = new LinkedHashSet<>();
-        for (JsonElement entry : element.getAsJsonArray()) {
-            if (!isString(entry)) {
-                errors.add(prefix + ": content." + STORAGE_SCAN + " 只能包含字符串");
-                continue;
-            }
-            String value = entry.getAsString();
-            if (value.startsWith("#")) {
-                errors.add(prefix + ": content." + STORAGE_SCAN
-                        + " 不支持标签 " + value + " 请改用 namespace:* 或精确 ID");
-                continue;
-            }
-            if (!isValidContentId(value)) {
-                errors.add(prefix + ": content." + STORAGE_SCAN + " 非法 ID " + value);
+                errors.add(label + " 非法 ID " + value);
                 continue;
             }
             values.add(value);

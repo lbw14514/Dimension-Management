@@ -100,6 +100,7 @@ public final class RuntimeProfileWriter {
         }
         dimension.add("rules", config.rules().deepCopy());
         dimension.add("content", ContentPolicyJson.write(config.content()));
+        dimension.add("state", StatePolicyJson.write(config.state()));
         dimension.add("isolation", config.isolation().deepCopy());
         dimension.add("travel", config.travel().deepCopy());
         return dimension;
@@ -117,6 +118,7 @@ public final class RuntimeProfileWriter {
         dimension.add("seed", JsonNull.INSTANCE);
         dimension.add("rules", new JsonObject());
         dimension.add("content", ContentPolicyJson.write(ContentPolicy.allowAll()));
+        dimension.add("state", new JsonObject());
         dimension.add("isolation", new JsonObject());
         dimension.add("travel", new JsonObject());
         return dimension;

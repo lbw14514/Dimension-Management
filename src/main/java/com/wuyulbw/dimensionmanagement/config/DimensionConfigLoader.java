@@ -130,18 +130,24 @@ public final class DimensionConfigLoader {
         JsonObject travel = objectOrEmpty(json, "travel", file, errors);
         String seed = optionalString(json, "seed", null);
         ContentPolicy content = readContent(json, defaults, file, errors);
+        JsonObject stateJson = objectOrEmpty(json, "state", file, errors);
+        PlayerStatePolicy state = stateJson.size() == 0
+                ? null
+                : StatePolicyJson.read(stateJson, file, null, errors);
 
         dimensions.put(id, new DimensionConfig(
                 id,
                 enabled,
                 source,
                 override,
+                true,
                 worldPreset,
                 dimensionType,
                 generator,
                 seed,
                 rules,
                 content,
+                state,
                 isolation,
                 travel,
                 file

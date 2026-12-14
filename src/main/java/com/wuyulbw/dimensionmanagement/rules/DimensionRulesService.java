@@ -2,9 +2,11 @@ package com.wuyulbw.dimensionmanagement.rules;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import com.wuyulbw.dimensionmanagement.DimensionManagement;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfigLoader;
+import com.wuyulbw.dimensionmanagement.config.PlayerStatePolicy;
 import com.wuyulbw.dimensionmanagement.runtime.RuntimeProfileService;
 import java.util.HashMap;
 import java.util.Locale;
@@ -43,13 +45,25 @@ public final class DimensionRulesService {
                     ? spawnElement.getAsJsonObject()
                     : null;
             boolean hasSpawnRules = hasSpawnRules(spawn);
-            if (hasGameRules || hasSpawnRules) {
+            PlayerStatePolicy state = config.state();
+            boolean hasNaturalRegeneration = state != null && state.naturalRegeneration() != null;
+            if (hasGameRules || hasSpawnRules || hasNaturalRegeneration) {
                 GameRules dimensionRules = server.getGameRules().copy(server.getWorldData().enabledFeatures());
                 if (hasGameRules) {
                     applyGameRules(dimensionRules, gameRulesElement.getAsJsonObject(), config.id());
                 }
                 if (hasSpawnRules) {
                     applySpawnRules(dimensionRules, spawn);
+                }
+                if (hasNaturalRegeneration) {
+                    // 26.1.2 规则 ID 是 snake_case，老版本是 camelCase，两个都试
+                    applyBooleanRule(
+                            dimensionRules,
+                            new JsonPrimitive(state.naturalRegeneration()),
+                            "natural_health_regeneration",
+                            "naturalHealthRegeneration",
+                            "natural_regeneration"
+                    );
                 }
                 newRules.put(config.id(), dimensionRules);
             }

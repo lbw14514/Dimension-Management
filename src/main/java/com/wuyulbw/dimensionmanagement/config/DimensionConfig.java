@@ -16,6 +16,7 @@ public record DimensionConfig(
         String seed,
         JsonObject rules,
         ContentPolicy content,
+        PlayerStatePolicy state,
         JsonObject isolation,
         JsonObject travel,
         Path sourceFile
@@ -34,7 +35,7 @@ public record DimensionConfig(
             JsonObject travel,
             Path sourceFile
     ) {
-        this(id, enabled, source, override, true, null, dimensionType, generator, seed, rules, content, isolation, travel, sourceFile);
+        this(id, enabled, source, override, true, null, dimensionType, generator, seed, rules, content, null, isolation, travel, sourceFile);
     }
 
     public DimensionConfig(
@@ -52,6 +53,6 @@ public record DimensionConfig(
             JsonObject travel,
             Path sourceFile
     ) {
-        this(id, enabled, source, override, true, worldPreset, dimensionType, generator, seed, rules, content, isolation, travel, sourceFile);
+        this(id, enabled, source, override, true, worldPreset, dimensionType, generator, seed, rules, content, null, isolation, travel, sourceFile);
     }
 }
