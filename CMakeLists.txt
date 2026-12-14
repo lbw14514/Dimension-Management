@@ -17,6 +17,7 @@ add_executable(dmui WIN32
         src/AppWindow.cpp
         src/ContentWindow.cpp
         src/GeneratorWindow.cpp
+        src/PlayerScanWindow.cpp
         src/RulesWindow.cpp
 )
 target_link_libraries(dmui PRIVATE dmui_core comctl32 comdlg32 shell32 ole32 uuid)

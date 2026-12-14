@@ -81,6 +81,9 @@ public:
     void removeDimension(size_t index);
     bool validate(std::string& error) const;
 
+    int exemptPermissionLevel() const { return exemptPermissionLevel_; }
+    void setExemptPermissionLevel(int level);
+
     static bool isValidId(const std::string& id);
 
 private:
@@ -92,6 +95,7 @@ private:
     ServerEnvironment environment_;
     std::vector<DimensionEntry> dimensions_;
     std::string lastError_;
+    int exemptPermissionLevel_ = 0;
 
     static bool readJson(const std::filesystem::path& file, json& out, std::string& error);
     static bool writeJson(const std::filesystem::path& file, const json& value, std::string& error);

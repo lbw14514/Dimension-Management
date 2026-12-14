@@ -69,6 +69,7 @@ const char* kProfile = R"({
     ]
   },
   "defaults": { "content": { "default": "deny" } },
+  "player_scan": { "exempt_permission_level": 3 },
   "dimensions": [
     {
       "id": "dimensionmanagement:sky",
@@ -138,6 +139,8 @@ int main() {
         expect(sky != nullptr && sky->typeValue() == "minecraft:overworld", "reads type id");
         expect(sky != nullptr && sky->worldPreset() == "minecraft:normal", "reads world preset");
         expect(sky != nullptr && sky->seed() == "123", "reads seed");
+        expect(store.exemptPermissionLevel() == 3, "reads exempt permission level");
+        store.setExemptPermissionLevel(4);
 
         const auto* overworld = find(store, "minecraft:overworld");
         expect(overworld != nullptr && overworld->source() == "existing", "reads existing source");
@@ -170,6 +173,7 @@ int main() {
         dmui::ConfigStore store(profile);
         expect(store.load(), "reload profile");
         expect(store.dimensions().size() == 3, "keeps saved dimensions");
+        expect(store.exemptPermissionLevel() == 4, "keeps exempt permission level");
         const auto* sky = find(store, "dimensionmanagement:sky");
         expect(sky != nullptr && sky->structures, "keeps structures=true");
         expect(find(store, "dimensionmanagement:new_test") != nullptr, "keeps added dimension");
@@ -186,6 +190,14 @@ int main() {
         expect(store.load(), "reload after remove");
         expect(store.dimensions().size() == 2, "keeps removed state");
         expect(store.environment().mods.size() == 1, "keeps server environment");
+    }
+
+    {
+        const std::filesystem::path noScan = root / "no-scan.json";
+        writeFile(noScan, R"({ "schema_version": 2, "dimensions": [] })");
+        dmui::ConfigStore store(noScan);
+        expect(store.load(), "loads profile without player_scan");
+        expect(store.exemptPermissionLevel() == 0, "defaults exempt permission to 0");
     }
 
     {

@@ -10,6 +10,7 @@
 
 #include "ContentWindow.h"
 #include "GeneratorWindow.h"
+#include "PlayerScanWindow.h"
 #include "RulesWindow.h"
 #include "Utf8.h"
 
@@ -48,6 +49,7 @@ enum ControlId : int {
     ID_GAME_MODE = 1022,
     ID_ADVANCED = 1023,
     ID_DIMENSION_TYPE = 1024,
+    ID_PLAYER_SCAN = 1025,
 };
 
 using json = ConfigStore::json;
@@ -301,6 +303,11 @@ LRESULT AppWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
                 case ID_CONTENT:
                     if (code == BN_CLICKED) {
                         onEditContent();
+                    }
+                    break;
+                case ID_PLAYER_SCAN:
+                    if (code == BN_CLICKED) {
+                        onEditPlayerScan();
                     }
                     break;
                 case ID_WORLD_TYPE:
@@ -628,6 +635,11 @@ void AppWindow::createControls() {
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_CONTENT), instance_, nullptr
     );
+    scanButton_ = CreateWindowExW(
+            0, L"BUTTON", L"玩家扫描",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_PLAYER_SCAN), instance_, nullptr
+    );
     statusText_ = CreateWindowExW(
             0, L"STATIC", L"",
             WS_CHILD | WS_VISIBLE | SS_LEFT | SS_CENTERIMAGE,
@@ -642,7 +654,7 @@ void AppWindow::createControls() {
             seedLabel_, seedEdit_, typeModeLabel_, typeModeCombo_, typeLabel_, typeCombo_,
             worldPresetLabel_, worldPresetCombo_,
             generatorLabel_, generatorCombo_, generatorButton_, biomeLabel_, biomeCombo_,
-            newButton_, deleteButton_, environmentButton_, rulesButton_, contentButton_, statusText_,
+            newButton_, deleteButton_, environmentButton_, rulesButton_, contentButton_, scanButton_, statusText_,
     };
     for (HWND control : controls) {
         applyFont(control);
@@ -746,6 +758,7 @@ void AppWindow::layoutControls() {
     MoveWindow(environmentButton_, kMargin + 216, y, 100, 26, TRUE);
     MoveWindow(rulesButton_, kMargin + 324, y, 100, 26, TRUE);
     MoveWindow(contentButton_, kMargin + 432, y, 100, 26, TRUE);
+    MoveWindow(scanButton_, kMargin + 540, y, 100, 26, TRUE);
 
     MoveWindow(statusText_, kMargin, statusY, width - 2 * kMargin, 20, TRUE);
 
@@ -1390,6 +1403,20 @@ void AppWindow::onEditContent() {
     populateList();
     selectById(selectedId);
     setStatus(L"内容策略已更新，点保存写入文件", false);
+}
+
+void AppWindow::onEditPlayerScan() {
+    if (store_ == nullptr) {
+        return;
+    }
+    if (!commitDetail()) {
+        return;
+    }
+    if (!PlayerScanWindow::edit(hwnd_, *store_)) {
+        return;
+    }
+    dirty_ = true;
+    setStatus(L"玩家扫描豁免已更新，点保存写入文件", false);
 }
 
 void AppWindow::onEditGenerator() {

@@ -42,6 +42,7 @@ private:
     void onEditRules();
     void onEditGenerator();
     void onEditContent();
+    void onEditPlayerScan();
     void applyWorldType();
     void applyDimensionType();
     void applyGameMode();
@@ -94,6 +95,7 @@ private:
     HWND environmentButton_ = nullptr;
     HWND rulesButton_ = nullptr;
     HWND contentButton_ = nullptr;
+    HWND scanButton_ = nullptr;
     HWND statusText_ = nullptr;
 
     HFONT font_ = nullptr;

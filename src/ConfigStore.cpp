@@ -118,6 +118,7 @@ bool ConfigStore::load() {
     defaults_ = json::object();
     environment_ = ServerEnvironment{};
     dimensions_.clear();
+    exemptPermissionLevel_ = 0;
 
     json parsed;
     std::string error;
@@ -205,6 +206,17 @@ bool ConfigStore::load() {
         defaults_ = *defaultsIt;
     }
 
+    if (const auto scanIt = root_.find("player_scan");
+            scanIt != root_.end() && scanIt->is_object()) {
+        const auto levelIt = scanIt->find("exempt_permission_level");
+        if (levelIt != scanIt->end() && levelIt->is_number_integer()) {
+            const int level = levelIt->get<int>();
+            if (level >= 0 && level <= 4) {
+                exemptPermissionLevel_ = level;
+            }
+        }
+    }
+
     const auto dimensionsIt = root_.find("dimensions");
     if (dimensionsIt == root_.end() || !dimensionsIt->is_array()) {
         lastError_ = pathText(file_) + " 的 dimensions 必须是数组";
@@ -257,6 +269,11 @@ bool ConfigStore::save() {
 
     root_["schema_version"] = kSchemaVersion;
     root_["dimensions"] = std::move(dimensions);
+
+    if (!root_["player_scan"].is_object()) {
+        root_["player_scan"] = json::object();
+    }
+    root_["player_scan"]["exempt_permission_level"] = exemptPermissionLevel_;
 
     if (!writeJson(file_, root_, error)) {
         lastError_ = "写入 " + pathText(file_) + " 失败：" + error;
@@ -333,6 +350,16 @@ void ConfigStore::removeDimension(size_t index) {
     if (index < dimensions_.size()) {
         dimensions_.erase(dimensions_.begin() + static_cast<std::ptrdiff_t>(index));
     }
+}
+
+void ConfigStore::setExemptPermissionLevel(int level) {
+    if (level < 0) {
+        level = 0;
+    }
+    if (level > 4) {
+        level = 4;
+    }
+    exemptPermissionLevel_ = level;
 }
 
 bool ConfigStore::validate(std::string& error) const {
