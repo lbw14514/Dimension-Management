@@ -71,6 +71,17 @@ public final class ContentPolicyService {
         return config.content().resolve(id, category).rule() == ContentPolicy.Rule.ALLOW;
     }
 
+    // 是否被声明为存储容器：安全模式下不深扫，避免把全部内容反复入仓
+    public boolean isDeclaredStorage(Level level, Identifier id) {
+        if (id == null || configService.isSafeMode()) {
+            return false;
+        }
+        DimensionConfig config = configService.result().dimensions().get(
+                level.dimension().identifier()
+        );
+        return config != null && config.content() != null && config.content().isDeclaredStorage(id);
+    }
+
     public boolean explicitlyDenied(Level level, Identifier id, String category) {
         if (configService.isSafeMode()) {
             return false;

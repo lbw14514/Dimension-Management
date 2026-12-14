@@ -34,7 +34,7 @@ public final class NestedItemSanitizer {
 
     // 入仓副作用延迟投递，用来把"计算要清什么"和"真正写暂存区"拆开
     @FunctionalInterface
-    private interface QuarantineSink {
+    interface QuarantineSink {
         void accept(ItemStack stack);
     }
 
@@ -54,7 +54,7 @@ public final class NestedItemSanitizer {
         );
     }
 
-    private static Result sanitizeStack(
+    static Result sanitizeStack(
             ServerLevel level,
             ServerPlayer owner,
             ItemStack stack,
@@ -87,6 +87,15 @@ public final class NestedItemSanitizer {
         removed += sanitizeItemCapability(
                 level, owner, result, policy, store, reason, playerOwned, depth, sink
         );
+        Identifier itemId = BuiltInRegistries.ITEM.getKey(result.getItem());
+        if (itemId != null && policy.isDeclaredStorage(level, itemId)) {
+            // 声明为存储容器的物品按组件 NBT 再扫一遍，覆盖模组自己的容器组件
+            DeclaredContainerSanitizer.ItemResult declared = DeclaredContainerSanitizer.sanitizeItemComponents(
+                    level, owner, result, policy, store, reason, playerOwned, depth, sink
+            );
+            result = declared.stack();
+            removed += declared.removed();
+        }
         return new Result(result, removed);
     }
 
@@ -140,6 +149,10 @@ public final class NestedItemSanitizer {
         if (automationHandler != null) {
             removed += sanitizeHandler(level, automationHandler, policy, store, reason);
         }
+        // 声明为存储实体的类型按整体 NBT 深扫，覆盖不走 Container 或能力的自定义存储
+        removed += DeclaredContainerSanitizer.sanitizeEntityNbt(
+                level, entity, policy, store, reason
+        ).removed();
         return removed;
     }
 

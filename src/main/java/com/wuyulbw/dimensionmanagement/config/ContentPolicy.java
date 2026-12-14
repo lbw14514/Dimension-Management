@@ -10,8 +10,20 @@ public record ContentPolicy(
         Rule unknownRule,
         boolean logUnknown,
         Map<String, Rule> mods,
-        Map<String, CategoryPolicy> categories
+        Map<String, CategoryPolicy> categories,
+        Set<String> scan
 ) {
+    // 老调用方不带 scan，补一个默认空集，避免全仓库改构造
+    public ContentPolicy(
+            Rule defaultRule,
+            Rule unknownRule,
+            boolean logUnknown,
+            Map<String, Rule> mods,
+            Map<String, CategoryPolicy> categories
+    ) {
+        this(defaultRule, unknownRule, logUnknown, mods, categories, Set.of());
+    }
+
     public record Resolution(Rule rule, boolean explicit) {
     }
 
@@ -21,6 +33,11 @@ public record ContentPolicy(
                 && !logUnknown
                 && mods.isEmpty()
                 && categories.isEmpty();
+    }
+
+    // 声明为存储容器：需要按 NBT 深扫，和 allow/deny 是两条独立语义
+    public boolean isDeclaredStorage(Identifier id) {
+        return scan.contains(id.toString()) || scan.contains(id.getNamespace() + ":*");
     }
     public enum Rule {
         ALLOW,
@@ -72,10 +89,10 @@ public record ContentPolicy(
     }
 
     public static ContentPolicy denyAll() {
-        return new ContentPolicy(Rule.DENY, Rule.DENY, true, Map.of(), Map.of());
+        return new ContentPolicy(Rule.DENY, Rule.DENY, true, Map.of(), Map.of(), Set.of());
     }
 
     public static ContentPolicy allowAll() {
-        return new ContentPolicy(Rule.ALLOW, null, false, Map.of(), Map.of());
+        return new ContentPolicy(Rule.ALLOW, null, false, Map.of(), Map.of(), Set.of());
     }
 }

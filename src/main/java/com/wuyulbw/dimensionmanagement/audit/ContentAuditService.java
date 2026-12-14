@@ -1,6 +1,7 @@
 package com.wuyulbw.dimensionmanagement.audit;
 
 import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
+import com.wuyulbw.dimensionmanagement.content.DeclaredContainerSanitizer;
 import com.wuyulbw.dimensionmanagement.content.NestedItemSanitizer;
 import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
 import java.util.HashMap;
@@ -135,6 +136,7 @@ public final class ContentAuditService {
             if (handler != null) {
                 NestedItemSanitizer.sanitizeHandler(level, handler, policy, store, "audit");
             }
+            DeclaredContainerSanitizer.sanitizeBlockEntity(level, blockEntity, policy, store, "audit");
         }
         auditEntities(level, chunk, store);
     }

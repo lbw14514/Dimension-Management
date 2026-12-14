@@ -126,7 +126,7 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
         "cleanup": "remove",
         "gamerules": { "minecraft:keep_inventory": true }
       },
-      "content": { "default": "deny" },
+      "content": { "default": "deny", "storage_scan": ["somemod:backpack"] },
       "isolation": { "network": true },
       "travel": { "allow_outgoing": true, "allow_incoming": true }
     }
@@ -141,6 +141,7 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
 - `world_preset` 只在维度类型或生成器缺失时生效，显式字段优先。
 - `content.default` 建议先设 `deny`，再按模组或 ID 放行。
 - `content` 里的 ID 只支持精确 ID 和 `modid:*`，不支持 `#tag`。
+- `content.storage_scan` 声明存储容器，写物品、方块或实体 ID；模组按 NBT 深扫并把违禁物品移进暂存区，和普通容器行为一致。
 - `isolation.network=false` 会阻断 AE2、Refined Storage、Mekanism 量子纠缠器和 Pipez 的网络传输。
 - `travel.allow_outgoing`、`travel.allow_incoming` 对所有跨维度事件生效。
 
@@ -155,6 +156,7 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
 - 自动入仓崩溃恢复、原始 NBT 在未知模组恢复后的解析、12 层嵌套容器、远处宠物背包还没有实机验证。
 - 宠物和坐骑只扫同维度已加载区块，不主动加载远处区块。
 - 模组容器嵌套扫描上限 12 层。
+- `storage_scan` 深扫只认 `id + count + components` 形状的物品节点；模组自定义包装格式扫不到。方块实体和实体是整体 NBT 回写，失败会回滚原数据。
 - Create 在 26.1.2 没有发布，只有 1.21.1，不能做编译级 contraption 接管；装了旧版 Create 也进不了 26.1.2 服务器。
 - 只支持 26.1.2，不兼容 1.21.x。
 - 当前没有做 TPS 回归和正式 P0/P1 审查。

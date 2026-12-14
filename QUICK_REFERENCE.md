@@ -99,6 +99,7 @@ flat 的方块 ID 只在服务端启动时校验。
     "create": "deny",
     "minecraft": "allow"
   },
+  "storage_scan": ["somemod:backpack", "othermod:*"],
   "items": {
     "allow": ["minecraft:stone", "minecraft:diamond"],
     "deny": ["create:*", "minecraft:coal_ore"]
@@ -117,6 +118,23 @@ flat 的方块 ID 只在服务端启动时校验。
 - `unknown` 可写 `allow`、`deny`、`deny_and_log`。
 - ID 只支持精确 ID 和 `modid:*`，不支持 `#tag`。
 - 建议先 `default=deny`，再按模组和 ID 放行。
+
+### 声明存储容器
+
+`storage_scan` 写物品、方块实体或实体的 ID，告诉模组这些是存储容器，要按 NBT 深扫：
+
+```json
+"content": {
+  "default": "deny",
+  "storage_scan": ["somemod:backpack", "somemod:storage_crate", "othermod:*"]
+}
+```
+
+- 物品（背包类）按物品组件扫；方块、实体按整体 NBT 扫。
+- 命中违禁物品提取进暂存区，并从容器移除，和普通箱子一致。
+- 只认 `id + count + components` 形状的物品节点，模组自己包装的格式扫不到。
+- 方块实体和实体是整体 NBT 回写，失败会回滚原数据；保守起见先小范围声明验证。
+- 已实现 `Container` 或 NeoForge 物品能力的容器不需要声明，本来就会扫。
 
 ## 5. 规则
 

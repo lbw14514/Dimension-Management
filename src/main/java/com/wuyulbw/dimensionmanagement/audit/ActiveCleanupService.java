@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.wuyulbw.dimensionmanagement.config.ConfigService;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
 import com.wuyulbw.dimensionmanagement.content.ContentPolicyService;
+import com.wuyulbw.dimensionmanagement.content.DeclaredContainerSanitizer;
 import com.wuyulbw.dimensionmanagement.content.NestedItemSanitizer;
 import com.wuyulbw.dimensionmanagement.quarantine.QuarantineStore;
 import java.util.ArrayDeque;
@@ -190,6 +191,9 @@ public final class ActiveCleanupService {
             if (handler != null) {
                 NestedItemSanitizer.sanitizeHandler(task.level, handler, policy, store, "cleanup");
             }
+            DeclaredContainerSanitizer.sanitizeBlockEntity(
+                    task.level, blockEntity, policy, store, "cleanup"
+            );
         }
 
         for (Entity entity : entitiesInChunk(task.level, task.chunk)) {
@@ -447,6 +451,10 @@ public final class ActiveCleanupService {
                 level.dimension().identifier()
         );
         if (config == null || (config.content() != null && config.content().isAllowAll())) {
+            // 只声明了 storage_scan、没有 allow/deny 规则的维度走 keep：扫容器但不扫方块
+            if (config != null && config.content() != null && !config.content().scan().isEmpty()) {
+                return "keep";
+            }
             return "off";
         }
         JsonElement cleanup = config.rules().get("cleanup");

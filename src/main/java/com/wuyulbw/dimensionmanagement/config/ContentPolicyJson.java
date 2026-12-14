@@ -15,6 +15,8 @@ public final class ContentPolicyJson {
     public static final List<String> CATEGORIES = List.of(
             "blocks", "items", "entities", "recipes", "structures", "loot", "features", "biomes"
     );
+    // 声明式存储容器：命中这些 ID 的方块、实体、物品按 NBT 深扫
+    public static final String STORAGE_SCAN = "storage_scan";
 
     private ContentPolicyJson() {
     }
@@ -104,12 +106,15 @@ public final class ContentPolicyJson {
             }
         }
 
+        Set<String> scan = readScan(effective, prefix, errors);
+
         return new ContentPolicy(
                 defaultRule,
                 unknownRule,
                 logUnknown,
                 Map.copyOf(mods),
-                Map.copyOf(categories)
+                Map.copyOf(categories),
+                Set.copyOf(scan)
         );
     }
 
@@ -129,6 +134,10 @@ public final class ContentPolicyJson {
             JsonObject mods = new JsonObject();
             policy.mods().forEach((namespace, rule) -> mods.addProperty(namespace, ruleText(rule)));
             content.add("mods", mods);
+        }
+
+        if (!policy.scan().isEmpty()) {
+            content.add(STORAGE_SCAN, array(policy.scan()));
         }
 
         policy.categories().forEach((category, categoryPolicy) -> {
@@ -193,6 +202,36 @@ public final class ContentPolicyJson {
             }
             if (!isValidContentId(value)) {
                 errors.add(prefix + ": content." + category + "." + key + " 非法 ID " + value);
+                continue;
+            }
+            values.add(value);
+        }
+        return values;
+    }
+
+    private static Set<String> readScan(JsonObject object, String prefix, List<String> errors) {
+        JsonElement element = object.get(STORAGE_SCAN);
+        if (element == null) {
+            return Set.of();
+        }
+        if (!element.isJsonArray()) {
+            errors.add(prefix + ": content." + STORAGE_SCAN + " 必须是数组");
+            return Set.of();
+        }
+        Set<String> values = new LinkedHashSet<>();
+        for (JsonElement entry : element.getAsJsonArray()) {
+            if (!isString(entry)) {
+                errors.add(prefix + ": content." + STORAGE_SCAN + " 只能包含字符串");
+                continue;
+            }
+            String value = entry.getAsString();
+            if (value.startsWith("#")) {
+                errors.add(prefix + ": content." + STORAGE_SCAN
+                        + " 不支持标签 " + value + " 请改用 namespace:* 或精确 ID");
+                continue;
+            }
+            if (!isValidContentId(value)) {
+                errors.add(prefix + ": content." + STORAGE_SCAN + " 非法 ID " + value);
                 continue;
             }
             values.add(value);
