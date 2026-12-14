@@ -31,17 +31,41 @@ import org.slf4j.Logger;
  * 这里把它的 NBT 整体读出来，凡是形状像 ItemStack 的节点都交给内容策略检查。
  * 命中违禁内容的物品提取进暂存区，然后从 NBT 删除；其余节点原样保留。
  *
- * <p>限制：只认 id + count + components 形状的节点，模组自定义包装格式扫不到。
+ * <p>NBT 遍历只有节点预算没有深度限制，防止把物品藏在很深的复合结构里。
+ * 物品嵌套仍然限制 12 层，超过就把整件放进暂存区。
+ * 只认 id + count + components 形状的节点，模组自定义包装格式扫不到。
  */
 public final class DeclaredContainerSanitizer {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int MAX_DEPTH = 12;
+    // 正常方块实体 NBT 通常几百到几千个标签，5 万足够大机器，超了说明结构异常
+    private static final int NODE_BUDGET = 50_000;
 
     public record Result(int removed, boolean changed) {
         static final Result NONE = new Result(0, false);
     }
 
     public record ItemResult(ItemStack stack, int removed) {
+    }
+
+    private record Scan(boolean changed, int removed, boolean exhausted) {
+        static final Scan NONE = new Scan(false, 0, false);
+    }
+
+    private record ItemNode(boolean remove, Tag replacement, int removed) {
+    }
+
+    private static final class Budget {
+        private int remaining = NODE_BUDGET;
+        private boolean exhausted;
+
+        boolean consume() {
+            if (remaining <= 0) {
+                exhausted = true;
+                return false;
+            }
+            remaining--;
+            return true;
+        }
     }
 
     private DeclaredContainerSanitizer() {
@@ -59,12 +83,16 @@ public final class DeclaredContainerSanitizer {
             int depth,
             NestedItemSanitizer.QuarantineSink sink
     ) {
-        if (stack.isEmpty() || depth <= 0) {
+        if (stack.isEmpty()) {
             return new ItemResult(stack, 0);
         }
         Identifier itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
         if (itemId == null || !policy.isDeclaredStorage(level, itemId)) {
             return new ItemResult(stack, 0);
+        }
+        if (depth <= 0) {
+            sink.accept(stack.copy());
+            return new ItemResult(ItemStack.EMPTY, 1);
         }
         RegistryOps<Tag> ops = RegistryOps.create(NbtOps.INSTANCE, level.registryAccess());
         Tag encoded = DataComponentPatch.CODEC.encodeStart(ops, stack.getComponentsPatch()).result().orElse(null);
@@ -74,8 +102,15 @@ public final class DeclaredContainerSanitizer {
         // 回写成功前只暂存条目，避免解码失败时物品同时留在原处和暂存区
         List<ItemStack> pending = new ArrayList<>();
         Scan scan = scanCompound(
-                ops, level, owner, patchTag, policy, store, reason, playerOwned, depth - 1, pending::add
+                ops, level, owner, patchTag, policy, store, reason, playerOwned,
+                new Budget(), depth - 1, pending::add
         );
+        if (scan.exhausted()) {
+            // 没扫完就不能信任，整件入仓，已提取的条目随之作废避免重复
+            LOGGER.warn("声明为存储容器的物品 {} NBT 超过预算，整件进暂存", itemId);
+            sink.accept(stack.copy());
+            return new ItemResult(ItemStack.EMPTY, scan.removed() + 1);
+        }
         if (!scan.changed()) {
             return new ItemResult(stack, 0);
         }
@@ -113,17 +148,12 @@ public final class DeclaredContainerSanitizer {
         RegistryOps<Tag> ops = RegistryOps.create(NbtOps.INSTANCE, level.registryAccess());
         List<ItemStack> pending = new ArrayList<>();
         Scan scan = scanCompound(
-                ops,
-                level,
-                null,
-                tag,
-                policy,
-                store,
-                reason,
-                false,
-                MAX_DEPTH,
-                pending::add
+                ops, level, null, tag, policy, store, reason, false,
+                new Budget(), NestedItemSanitizer.MAX_DEPTH, pending::add
         );
+        if (scan.exhausted()) {
+            LOGGER.warn("声明的存储方块 {} NBT 超过预算，只处理了已扫到的部分", blockId);
+        }
         if (!scan.changed()) {
             return Result.NONE;
         }
@@ -176,17 +206,12 @@ public final class DeclaredContainerSanitizer {
         RegistryOps<Tag> ops = RegistryOps.create(NbtOps.INSTANCE, level.registryAccess());
         List<ItemStack> pending = new ArrayList<>();
         Scan scan = scanCompound(
-                ops,
-                level,
-                null,
-                tag,
-                policy,
-                store,
-                reason,
-                false,
-                MAX_DEPTH,
-                pending::add
+                ops, level, null, tag, policy, store, reason, false,
+                new Budget(), NestedItemSanitizer.MAX_DEPTH, pending::add
         );
+        if (scan.exhausted()) {
+            LOGGER.warn("声明的存储实体 {} NBT 超过预算，只处理了已扫到的部分", typeId);
+        }
         if (!scan.changed()) {
             return Result.NONE;
         }
@@ -205,12 +230,6 @@ public final class DeclaredContainerSanitizer {
         return new Result(scan.removed(), true);
     }
 
-    private record Scan(boolean changed, int removed) {
-    }
-
-    private record ItemNode(boolean remove, Tag replacement, int removed) {
-    }
-
     private static Scan scanCompound(
             DynamicOps<Tag> ops,
             ServerLevel level,
@@ -220,22 +239,23 @@ public final class DeclaredContainerSanitizer {
             QuarantineStore store,
             String reason,
             boolean playerOwned,
-            int depth,
+            Budget budget,
+            int itemDepth,
             NestedItemSanitizer.QuarantineSink sink
     ) {
-        if (depth <= 0) {
-            return new Scan(false, 0);
-        }
         boolean changed = false;
         int removed = 0;
         for (String key : List.copyOf(compound.keySet())) {
+            if (!budget.consume()) {
+                return new Scan(changed, removed, true);
+            }
             Tag child = compound.get(key);
             if (child == null) {
                 continue;
             }
             if (child instanceof CompoundTag childCompound) {
                 ItemNode node = processItemNode(
-                        ops, level, owner, childCompound, policy, store, reason, playerOwned, depth, sink
+                        ops, level, owner, childCompound, policy, store, reason, playerOwned, itemDepth, sink
                 );
                 if (node != null) {
                     if (node.remove()) {
@@ -250,19 +270,27 @@ public final class DeclaredContainerSanitizer {
                     continue;
                 }
                 Scan nested = scanCompound(
-                        ops, level, owner, childCompound, policy, store, reason, playerOwned, depth - 1, sink
+                        ops, level, owner, childCompound, policy, store, reason, playerOwned,
+                        budget, itemDepth, sink
                 );
                 changed |= nested.changed();
                 removed += nested.removed();
+                if (nested.exhausted()) {
+                    return new Scan(changed, removed, true);
+                }
             } else if (child instanceof ListTag childList) {
                 Scan nested = scanList(
-                        ops, level, owner, childList, policy, store, reason, playerOwned, depth - 1, sink
+                        ops, level, owner, childList, policy, store, reason, playerOwned,
+                        budget, itemDepth, sink
                 );
                 changed |= nested.changed();
                 removed += nested.removed();
+                if (nested.exhausted()) {
+                    return new Scan(changed, removed, true);
+                }
             }
         }
-        return new Scan(changed, removed);
+        return new Scan(changed, removed, false);
     }
 
     private static Scan scanList(
@@ -274,20 +302,21 @@ public final class DeclaredContainerSanitizer {
             QuarantineStore store,
             String reason,
             boolean playerOwned,
-            int depth,
+            Budget budget,
+            int itemDepth,
             NestedItemSanitizer.QuarantineSink sink
     ) {
-        if (depth <= 0) {
-            return new Scan(false, 0);
-        }
         boolean changed = false;
         int removed = 0;
         // 倒序遍历，删除元素不影响后面的下标
         for (int index = list.size() - 1; index >= 0; index--) {
+            if (!budget.consume()) {
+                return new Scan(changed, removed, true);
+            }
             Tag element = list.get(index);
             if (element instanceof CompoundTag elementCompound) {
                 ItemNode node = processItemNode(
-                        ops, level, owner, elementCompound, policy, store, reason, playerOwned, depth, sink
+                        ops, level, owner, elementCompound, policy, store, reason, playerOwned, itemDepth, sink
                 );
                 if (node != null) {
                     if (node.remove()) {
@@ -302,19 +331,27 @@ public final class DeclaredContainerSanitizer {
                     continue;
                 }
                 Scan nested = scanCompound(
-                        ops, level, owner, elementCompound, policy, store, reason, playerOwned, depth - 1, sink
+                        ops, level, owner, elementCompound, policy, store, reason, playerOwned,
+                        budget, itemDepth, sink
                 );
                 changed |= nested.changed();
                 removed += nested.removed();
+                if (nested.exhausted()) {
+                    return new Scan(changed, removed, true);
+                }
             } else if (element instanceof ListTag elementList) {
                 Scan nested = scanList(
-                        ops, level, owner, elementList, policy, store, reason, playerOwned, depth - 1, sink
+                        ops, level, owner, elementList, policy, store, reason, playerOwned,
+                        budget, itemDepth, sink
                 );
                 changed |= nested.changed();
                 removed += nested.removed();
+                if (nested.exhausted()) {
+                    return new Scan(changed, removed, true);
+                }
             }
         }
-        return new Scan(changed, removed);
+        return new Scan(changed, removed, false);
     }
 
     // 返回 null 表示这个节点不是物品，交给调用方继续往下递归
@@ -327,7 +364,7 @@ public final class DeclaredContainerSanitizer {
             QuarantineStore store,
             String reason,
             boolean playerOwned,
-            int depth,
+            int itemDepth,
             NestedItemSanitizer.QuarantineSink sink
     ) {
         ItemStack parsed = parseItem(ops, node);
@@ -342,13 +379,15 @@ public final class DeclaredContainerSanitizer {
             sink.accept(parsed.copy());
             return new ItemNode(true, null, 1);
         }
-        if (depth <= 0) {
-            return new ItemNode(false, null, 0);
+        if (itemDepth <= 0) {
+            // 嵌套超过上限的整件视为不可信，不再递归
+            sink.accept(parsed.copy());
+            return new ItemNode(true, null, 1);
         }
         // 先攒在本节点里，回写失败就整批丢弃，避免物品留在原处又被入仓
         List<ItemStack> local = new ArrayList<>();
         NestedItemSanitizer.Result nested = NestedItemSanitizer.sanitizeStack(
-                level, owner, parsed, policy, store, reason, playerOwned, depth - 1, local::add
+                level, owner, parsed, policy, store, reason, playerOwned, itemDepth, local::add
         );
         if (nested.removed() == 0 || ItemStack.matches(nested.stack(), parsed)) {
             return new ItemNode(false, null, 0);

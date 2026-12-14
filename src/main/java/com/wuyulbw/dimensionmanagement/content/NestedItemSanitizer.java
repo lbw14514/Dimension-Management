@@ -15,7 +15,11 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.component.ChargedProjectiles;
 import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.access.ItemAccess;
@@ -24,7 +28,7 @@ import net.neoforged.neoforge.transfer.item.ItemUtil;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
 
 public final class NestedItemSanitizer {
-    private static final int MAX_DEPTH = 12; // 模组容器可能套多层，留 12 层够用
+    public static final int MAX_DEPTH = 12; // 模组容器可能套多层，留 12 层够用
 
     private NestedItemSanitizer() {
     }
@@ -74,7 +78,9 @@ public final class NestedItemSanitizer {
             return new Result(ItemStack.EMPTY, 1);
         }
         if (depth <= 0) {
-            return new Result(stack.copy(), 0);
+            // 超过深度上限的整件视为不可信，直接进暂存，避免更深层藏违禁品
+            sink.accept(stack.copy());
+            return new Result(ItemStack.EMPTY, 1);
         }
 
         ItemStack result = stack.copy();
@@ -82,6 +88,9 @@ public final class NestedItemSanitizer {
                 level, owner, result, policy, store, reason, playerOwned, depth, sink
         );
         removed += sanitizeBundleComponent(
+                level, owner, result, policy, store, reason, playerOwned, depth, sink
+        );
+        removed += sanitizeChargedProjectiles(
                 level, owner, result, policy, store, reason, playerOwned, depth, sink
         );
         removed += sanitizeItemCapability(
@@ -138,6 +147,35 @@ public final class NestedItemSanitizer {
             String reason
     ) {
         int removed = 0;
+        // 展示框不是容器 也不走物品能力 单独扫它挂的物品
+        if (entity instanceof ItemFrame frame) {
+            ItemStack held = frame.getItem();
+            if (!held.isEmpty()) {
+                Result result = sanitizeStack(
+                        level, null, held, policy, store, reason, false, MAX_DEPTH
+                );
+                if (result.removed() > 0) {
+                    frame.setItem(result.stack().isEmpty() ? ItemStack.EMPTY : result.stack(), false);
+                    removed += result.removed();
+                }
+            }
+        }
+        // 盔甲架装备不一定有物品能力 逐个槽位扫
+        if (entity instanceof ArmorStand stand) {
+            for (EquipmentSlot slot : EquipmentSlot.values()) {
+                ItemStack held = stand.getItemBySlot(slot);
+                if (held.isEmpty()) {
+                    continue;
+                }
+                Result result = sanitizeStack(
+                        level, null, held, policy, store, reason, false, MAX_DEPTH
+                );
+                if (result.removed() > 0) {
+                    stand.setItemSlot(slot, result.stack(), false);
+                    removed += result.removed();
+                }
+            }
+        }
         if (entity instanceof Container container) {
             removed += sanitizeContainer(level, null, container, policy, store, reason, false);
         }
@@ -364,6 +402,51 @@ public final class NestedItemSanitizer {
         }
         if (changed) {
             stack.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(kept));
+        }
+        return removed;
+    }
+
+    // 弩的已装填弹药是独立组件，不扫就能夹带违禁投射物
+    private static int sanitizeChargedProjectiles(
+            ServerLevel level,
+            ServerPlayer owner,
+            ItemStack stack,
+            ContentPolicyService policy,
+            QuarantineStore store,
+            String reason,
+            boolean playerOwned,
+            int depth,
+            QuarantineSink sink
+    ) {
+        ChargedProjectiles projectiles = stack.get(DataComponents.CHARGED_PROJECTILES);
+        if (projectiles == null || projectiles.isEmpty()) {
+            return 0;
+        }
+        List<ItemStack> items = projectiles.itemCopies();
+        List<ItemStack> kept = new ArrayList<>();
+        int removed = 0;
+        boolean changed = false;
+        for (ItemStack nested : items) {
+            Result result = sanitizeStack(
+                    level, owner, nested, policy, store, reason, playerOwned, depth - 1, sink
+            );
+            if (result.stack().isEmpty()) {
+                removed += result.removed();
+                changed = true;
+                continue;
+            }
+            if (!ItemStack.matches(result.stack(), nested)) {
+                changed = true;
+                removed += result.removed();
+            }
+            kept.add(result.stack());
+        }
+        if (changed) {
+            if (kept.isEmpty()) {
+                stack.remove(DataComponents.CHARGED_PROJECTILES);
+            } else {
+                stack.set(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.ofNonEmpty(kept));
+            }
         }
         return removed;
     }

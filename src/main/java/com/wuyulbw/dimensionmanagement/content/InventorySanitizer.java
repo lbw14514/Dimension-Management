@@ -121,7 +121,7 @@ public final class InventorySanitizer {
                     store,
                     reason,
                     playerOwned,
-                    6
+                    NestedItemSanitizer.MAX_DEPTH
             );
             if (result.stack().isEmpty()) {
                 slot.set(ItemStack.EMPTY);

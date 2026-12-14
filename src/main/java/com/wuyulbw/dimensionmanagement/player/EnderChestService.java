@@ -209,7 +209,7 @@ public final class EnderChestService {
                         store,
                         "ender_chest",
                         true,
-                        6
+                        NestedItemSanitizer.MAX_DEPTH
                 );
                 stack = result.stack();
             }
