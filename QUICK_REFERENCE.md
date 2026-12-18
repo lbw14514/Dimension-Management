@@ -186,7 +186,8 @@ flat 的方块 ID 只在服务端启动时校验。
 - `game_mode`：`survival/creative/adventure/spectator` 或继承。
 - `time`：`0-24000` 或继承；时间跟随维度默认时钟。
 - `weather`：`clear/rain/thunder` 或继承。
-- `cleanup`：`remove/keep/off`；`remove` 只清内容策略显式拒绝的方块和实体。
+- `cleanup`：`remove/keep/off`；只控制方块清理和区块扫描。`remove` 只清内容策略显式拒绝的方块，被拒实体任何模式下都不出现。
+- 实体隔离：被内容策略拒绝的实体不能加入维度，已存在的会被审计清掉；非玩家实体跨维度、玩家带载具或乘客跨维度都按目标维度内容策略拦截，掉落物看顶层物品。安全模式不拦截。
 - 游戏规则从 `server.gamerules` 选，布尔填 `true/false`，整数填整数。
 
 ## 6. 网络和传送开关

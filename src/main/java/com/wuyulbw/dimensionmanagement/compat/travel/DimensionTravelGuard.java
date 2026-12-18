@@ -2,15 +2,20 @@ package com.wuyulbw.dimensionmanagement.compat.travel;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.wuyulbw.dimensionmanagement.config.ContentPolicy;
 import com.wuyulbw.dimensionmanagement.config.DimensionConfig;
 import com.wuyulbw.dimensionmanagement.runtime.RuntimeProfileService;
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.Set;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 
@@ -38,25 +43,71 @@ public final class DimensionTravelGuard {
 
     private void onTravel(EntityTravelToDimensionEvent event) {
         Entity entity = event.getEntity();
-        if (!(entity instanceof ServerPlayer player)) {
-            return;
-        }
         if (RuntimeProfileService.isSafeMode()) {
             return;
         }
-        Identifier source = player.level().dimension().identifier();
+        Identifier source = entity.level().dimension().identifier();
         Identifier target = event.getDimension().identifier();
         // 同维度传送不套用跨维度进出开关
         if (source.equals(target)) {
             return;
         }
-        // Waystones 传送只走 waystones 开关 other_mods 不参与
-        boolean waystone = consumeWaystoneTravel(entity);
-        if (allowed(source, target, waystone)) {
+        if (!(entity instanceof ServerPlayer player)) {
+            // 非玩家实体：目标维度拒绝该类型、乘客、载具或掉落物顶层物品就拦
+            if (partyDeniedInTarget(entity, target)) {
+                event.setCanceled(true);
+            }
             return;
         }
-        event.setCanceled(true);
-        player.sendOverlayMessage(Component.translatable("dimensionmanagement.message.travel_blocked"));
+        // Waystones 传送只走 waystones 开关 other_mods 不参与
+        boolean waystone = consumeWaystoneTravel(entity);
+        if (!allowed(source, target, waystone)) {
+            event.setCanceled(true);
+            player.sendOverlayMessage(Component.translatable("dimensionmanagement.message.travel_blocked"));
+            return;
+        }
+        // 玩家带着目标维度拒绝的载具或乘客也不允许进
+        if (partyDeniedInTarget(entity, target)) {
+            event.setCanceled(true);
+            player.sendOverlayMessage(Component.translatable("dimensionmanagement.message.travel_blocked"));
+        }
+    }
+
+    // 递归检查实体本身、乘客、载具；掉落物再看顶层物品是否被目标维度拒绝
+    private static boolean partyDeniedInTarget(Entity entity, Identifier target) {
+        DimensionConfig config = RuntimeProfileService.dimension(target);
+        if (config == null || config.content() == null) {
+            return false;
+        }
+        Set<Entity> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<Entity> pending = new ArrayDeque<>();
+        pending.add(entity);
+        while (!pending.isEmpty()) {
+            Entity current = pending.poll();
+            if (!visited.add(current)) {
+                continue;
+            }
+            Identifier typeId = BuiltInRegistries.ENTITY_TYPE.getKey(current.getType());
+            if (typeId != null && !allowedContent(config, typeId, "entities")) {
+                return true;
+            }
+            if (current instanceof ItemEntity itemEntity && !itemEntity.getItem().isEmpty()) {
+                Identifier itemId = BuiltInRegistries.ITEM.getKey(itemEntity.getItem().getItem());
+                if (itemId != null && !allowedContent(config, itemId, "items")) {
+                    return true;
+                }
+            }
+            pending.addAll(current.getPassengers());
+            Entity vehicle = current.getVehicle();
+            if (vehicle != null) {
+                pending.add(vehicle);
+            }
+        }
+        return false;
+    }
+
+    private static boolean allowedContent(DimensionConfig config, Identifier id, String category) {
+        return config.content().resolve(id, category).rule() == ContentPolicy.Rule.ALLOW;
     }
 
     private boolean allowed(Identifier source, Identifier target, boolean waystone) {

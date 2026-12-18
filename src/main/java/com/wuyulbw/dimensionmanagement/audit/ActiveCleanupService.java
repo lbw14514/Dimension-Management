@@ -87,9 +87,9 @@ public final class ActiveCleanupService {
         }
     }
 
+    // 被拒实体不允许出现在维度里 不受 cleanup 模式限制
     private void onEntityJoin(EntityJoinLevelEvent event) {
-        if (!(event.getLevel() instanceof ServerLevel level)
-                || !"remove".equals(cleanupMode(level))) {
+        if (!(event.getLevel() instanceof ServerLevel level) || policy.isSafeMode()) {
             return;
         }
         Entity entity = event.getEntity();
@@ -97,15 +97,16 @@ public final class ActiveCleanupService {
             return;
         }
         Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
-        if (id != null && policy.explicitlyDenied(
-                level,
-                id,
-                ContentPolicyService.CATEGORY_ENTITIES
-        )) {
-            // 先隔离背包再取消加入，直接取消会让实体带的东西一起消失
-            quarantineEntityItems(level, entity, QuarantineStore.get(level.getServer()));
-            event.setCanceled(true);
-            LOGGER.warn("主动清理阻止实体加入 {} @ {}", id, level.dimension().identifier());
+        if (id == null || policy.isAllowed(level, id, ContentPolicyService.CATEGORY_ENTITIES)) {
+            return;
+        }
+        // 先隔离背包再取消加入，直接取消会让实体带的东西一起消失
+        quarantineEntityItems(level, entity, QuarantineStore.get(level.getServer()));
+        event.setCanceled(true);
+        if (policy.explicitlyDenied(level, id, ContentPolicyService.CATEGORY_ENTITIES)) {
+            LOGGER.warn("阻止被拒实体加入 {} @ {}", id, level.dimension().identifier());
+        } else {
+            LOGGER.debug("阻止被拒实体加入 {} @ {}", id, level.dimension().identifier());
         }
     }
 
@@ -203,12 +204,12 @@ public final class ActiveCleanupService {
             if (entity instanceof ItemEntity itemEntity) {
                 Identifier itemEntityType = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
                 boolean itemEntityDenied = itemEntityType != null
-                        && policy.explicitlyDenied(
+                        && !policy.isAllowed(
                                 task.level,
                                 itemEntityType,
                                 ContentPolicyService.CATEGORY_ENTITIES
                         );
-                if (itemEntityDenied && "remove".equals(mode)) {
+                if (itemEntityDenied) {
                     quarantineEntityItems(task.level, itemEntity, store);
                     itemEntity.discard();
                 } else {
@@ -224,7 +225,7 @@ public final class ActiveCleanupService {
             }
             Identifier type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
             boolean denied = type != null
-                    && policy.explicitlyDenied(
+                    && !policy.isAllowed(
                             task.level,
                             type,
                             ContentPolicyService.CATEGORY_ENTITIES
@@ -233,16 +234,23 @@ public final class ActiveCleanupService {
                 NestedItemSanitizer.sanitizeEntity(task.level, entity, policy, store, "cleanup");
                 continue;
             }
-            if ("remove".equals(mode)) {
-                quarantineEntityItems(task.level, entity, store);
+            quarantineEntityItems(task.level, entity, store);
+            if (policy.explicitlyDenied(task.level, type, ContentPolicyService.CATEGORY_ENTITIES)) {
                 LOGGER.warn(
                         "主动清理实体 {} @ {} {}",
                         type,
                         task.level.dimension().identifier(),
                         entity.position()
                 );
-                entity.discard();
+            } else {
+                LOGGER.debug(
+                        "主动清理实体 {} @ {} {}",
+                        type,
+                        task.level.dimension().identifier(),
+                        entity.position()
+                );
             }
+            entity.discard();
         }
     }
 
@@ -322,7 +330,7 @@ public final class ActiveCleanupService {
         return level.getEntitiesOfClass(Entity.class, box);
     }
 
-    private void quarantineEntityItems(ServerLevel level, Entity entity, QuarantineStore store) {
+    static void quarantineEntityItems(ServerLevel level, Entity entity, QuarantineStore store) {
         Identifier dimension = level.dimension().identifier();
         if (entity instanceof ItemEntity itemEntity && !itemEntity.getItem().isEmpty()) {
             // ItemEntity 不暴露 Container/Item.ENTITY，取消前必须单独保住掉落物
@@ -345,7 +353,7 @@ public final class ActiveCleanupService {
         quarantineHandler(level, entity.getCapability(Capabilities.Item.ENTITY_AUTOMATION, null), store);
     }
 
-    private void quarantineHandler(
+    private static void quarantineHandler(
             ServerLevel level,
             ResourceHandler<ItemResource> handler,
             QuarantineStore store

@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -152,6 +153,14 @@ public final class ContentAuditService {
         );
         for (Entity entity : level.getEntitiesOfClass(Entity.class, box)) {
             if (entity instanceof ServerPlayer) {
+                continue;
+            }
+            // 被拒实体不该存在，审计兜底清掉，不受 cleanup 模式影响
+            Identifier entityType = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+            if (entityType != null
+                    && !policy.isAllowed(level, entityType, ContentPolicyService.CATEGORY_ENTITIES)) {
+                ActiveCleanupService.quarantineEntityItems(level, entity, store);
+                entity.discard();
                 continue;
             }
             if (entity instanceof ItemEntity itemEntity) {
