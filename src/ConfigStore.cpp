@@ -462,6 +462,31 @@ bool ConfigStore::boolValue(const json& object, const char* key, bool fallback) 
     return it->get<bool>();
 }
 
+std::vector<std::string> collectModIds(const ServerEnvironment& environment) {
+    std::set<std::string> ids;
+    for (const ModEntry& mod : environment.mods) {
+        if (!mod.id.empty()) {
+            ids.insert(mod.id);
+        }
+    }
+    const auto addNamespaces = [&ids](const std::vector<std::string>& values) {
+        for (const std::string& value : values) {
+            const auto separator = value.find(':');
+            if (separator == std::string::npos || separator == 0) {
+                continue;
+            }
+            ids.insert(value.substr(0, separator));
+        }
+    };
+    addNamespaces(environment.items);
+    addNamespaces(environment.blocks);
+    addNamespaces(environment.entities);
+    addNamespaces(environment.structures);
+    addNamespaces(environment.features);
+    addNamespaces(environment.biomes);
+    return std::vector<std::string>(ids.begin(), ids.end());
+}
+
 std::vector<std::string> ConfigStore::stringArray(const json& object, const char* key) {
     std::vector<std::string> values;
     if (!object.is_object()) {

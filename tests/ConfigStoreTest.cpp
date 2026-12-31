@@ -1,8 +1,10 @@
 #include <windows.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 #include "ConfigStore.h"
@@ -211,6 +213,34 @@ int main() {
         const std::filesystem::path missing = root / "missing.json";
         dmui::ConfigStore store(missing);
         expect(!store.load(), "rejects missing file");
+    }
+
+    {
+        std::ostringstream json;
+        json << "{ \"schema_version\": 2, \"server\": { \"mods\": [";
+        for (int i = 0; i < 100; ++i) {
+            if (i > 0) {
+                json << ",";
+            }
+            json << "{ \"id\": \"mod" << i << "\", \"name\": \"Mod" << i
+                 << "\", \"version\": \"1.0\" }";
+        }
+        json << "], \"items\": [\"hiddenmod:item\", \"mod5:item\"] }, \"dimensions\": [] }";
+        const std::filesystem::path many = root / "many-mods.json";
+        writeFile(many, json.str());
+
+        dmui::ConfigStore store(many);
+        expect(store.load(), "loads profile with 100 mods");
+        expect(store.environment().mods.size() == 100, "reads all 100 mods");
+        const std::vector<std::string> ids = dmui::collectModIds(store.environment());
+        expect(
+                std::find(ids.begin(), ids.end(), "mod99") != ids.end(),
+                "keeps mods beyond 80"
+        );
+        expect(
+                std::find(ids.begin(), ids.end(), "hiddenmod") != ids.end(),
+                "adds namespace from item ids"
+        );
     }
 
     expect(dmui::ConfigStore::isValidId("dimensionmanagement:sky"), "accepts valid id");

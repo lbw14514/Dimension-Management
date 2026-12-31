@@ -43,6 +43,9 @@ struct ServerEnvironment {
     std::vector<GameruleInfo> gamerules;
 };
 
+// 模组列表合并 server.mods 和内容命名空间 防止服务端 mod 列表缺项导致新模组看不到
+std::vector<std::string> collectModIds(const ServerEnvironment& environment);
+
 struct DimensionEntry {
     nlohmann::ordered_json config;
     bool structures = true;

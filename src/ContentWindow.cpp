@@ -479,8 +479,8 @@ ConfigStore::json& ContentWindow::categoryJson() {
 std::vector<std::string> ContentWindow::catalog() const {
     std::set<std::string> ids;
     if (category_ == "mods") {
-        for (const ModEntry& mod : environment_.mods) {
-            ids.insert(mod.id);
+        for (const std::string& id : collectModIds(environment_)) {
+            ids.insert(id);
         }
         if (content_["mods"].is_object()) {
             for (auto it = content_["mods"].begin(); it != content_["mods"].end(); ++it) {
