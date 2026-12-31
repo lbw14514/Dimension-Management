@@ -3,6 +3,7 @@ package com.wuyulbw.dimensionmanagement.config;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -50,16 +51,23 @@ public record ServerEnvironment(
         String minecraftVersion = "unknown";
         String neoforgeVersion = "unknown";
         List<ModEntry> mods = new ArrayList<>();
+        Set<String> seenMods = new java.util.HashSet<>();
         for (IModInfo info : ModList.get().getMods()) {
             String id = info.getModId();
             String version = info.getVersion().toString();
             mods.add(new ModEntry(id, info.getDisplayName(), version));
+            seenMods.add(id);
             if ("minecraft".equals(id)) {
                 minecraftVersion = version;
             } else if ("neoforge".equals(id)) {
                 neoforgeVersion = version;
             }
         }
+
+        // ModList 偶发缺新模组时 用注册表命名空间兜底 保证内容策略能选到
+        addMissingNamespaces(mods, seenMods, BuiltInRegistries.ITEM.keySet());
+        addMissingNamespaces(mods, seenMods, BuiltInRegistries.BLOCK.keySet());
+        addMissingNamespaces(mods, seenMods, BuiltInRegistries.ENTITY_TYPE.keySet());
         mods.sort(Comparator.comparing(ModEntry::id));
 
         RegistryAccess access = server.registryAccess();
@@ -124,6 +132,22 @@ public record ServerEnvironment(
                 existingDimensions,
                 gamerules
         );
+    }
+
+    // 把注册表里出现但 ModList 没列出的命名空间补进 mods
+    static void addMissingNamespaces(
+            List<ModEntry> mods,
+            Set<String> seen,
+            Collection<Identifier> ids
+    ) {
+        for (Identifier id : ids) {
+            String namespace = id.getNamespace();
+            if ("minecraft".equals(namespace) || "neoforge".equals(namespace)
+                    || !seen.add(namespace)) {
+                continue;
+            }
+            mods.add(new ModEntry(namespace, namespace, ""));
+        }
     }
 
     public JsonObject toJson() {
