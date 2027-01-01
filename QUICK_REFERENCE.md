@@ -213,6 +213,7 @@ flat 的方块 ID 只在服务端启动时校验。
 - `travel.allow_outgoing/incoming`：对所有跨维度事件生效。
 - `travel.other_mods=false`：只拦非 Waystones 路径。
 - `travel.waystones`：Waystones 自己的开关。
+- 权限等级 4（OP）管理员不受以上传送开关限制，跳过进出方向、`other_mods`、`waystones`、随行实体和掉落物的内容策略拦截和 Waystones 列表过滤。
 
 ## 7. 命令
 

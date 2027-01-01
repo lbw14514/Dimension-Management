@@ -75,7 +75,7 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
 | 审计和清理 | 定期扫描容器、实体背包、物品处理器；被拒实体不出现也不给跨维度，方块按 cleanup 模式清理显式拒绝内容 |
 | 玩家状态隔离 | 背包、经验、生命、饥饿、药水、末影箱、Curios 按维度保存 |
 | 崩溃恢复 | 玩家状态和暂存区写 sidecar 和 WAL，尽量在强杀后恢复 |
-| 传送控制 | Waystones 和其他跨维度事件按方向拦截；被目标维度拒绝的实体、乘客、载具和违禁掉落物一律拦 |
+| 传送控制 | Waystones 和其他跨维度事件按方向拦截；被目标维度拒绝的实体、乘客、载具和违禁掉落物一律拦；OP 4 管理员免禁 |
 | 模组兼容 | AE2、Refined Storage、Pipez 网络过滤；Lootr 战利品过滤；Mekanism 部分支持 |
 
 ## 命令速查
@@ -148,6 +148,7 @@ Waystones、AE2、Refined Storage、Mekanism、Pipez、Lootr 都是可选的。�
 - `state.effects.deny` 按维度禁用药水效果，精确 ID 和 `modid:*` 都支持；`allow` 非空时变成白名单。`state.natural_regeneration` 控制该维度自然回血。
 - `isolation.network=false` 会阻断 AE2、Refined Storage、Mekanism 量子纠缠器和 Pipez 的网络传输。
 - `travel.allow_outgoing`、`travel.allow_incoming` 对所有跨维度事件生效。
+- 权限等级 4（OP）的管理员不受传送开关限制，跳过进出方向、`other_mods`、`waystones`、随行实体和掉落物的内容策略拦截，Waystones 选择列表也不过滤该管理员。
 
 完整字段见 `QUICK_REFERENCE.md`。
 

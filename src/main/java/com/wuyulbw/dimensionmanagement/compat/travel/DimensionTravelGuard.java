@@ -14,6 +14,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.neoforged.neoforge.common.NeoForge;
@@ -41,6 +42,11 @@ public final class DimensionTravelGuard {
         NeoForge.EVENT_BUS.addListener(this::onTravel);
     }
 
+    // 权限等级 4 的管理员跳过全部跨维度传送拦截
+    public static boolean isTravelExempt(ServerPlayer player) {
+        return player.permissions().hasPermission(Permissions.COMMANDS_OWNER);
+    }
+
     private void onTravel(EntityTravelToDimensionEvent event) {
         Entity entity = event.getEntity();
         if (RuntimeProfileService.isSafeMode()) {
@@ -61,6 +67,10 @@ public final class DimensionTravelGuard {
         }
         // Waystones 传送只走 waystones 开关 other_mods 不参与
         boolean waystone = consumeWaystoneTravel(entity);
+        // OP 4 管理员免禁 标记先消费避免残留
+        if (isTravelExempt(player)) {
+            return;
+        }
         if (!allowed(source, target, waystone)) {
             event.setCanceled(true);
             player.sendOverlayMessage(Component.translatable("dimensionmanagement.message.travel_blocked"));

@@ -46,6 +46,9 @@ public final class WaystonesCompat {
         if (!(event.getPlayer() instanceof ServerPlayer player)) {
             return;
         }
+        if (DimensionTravelGuard.isTravelExempt(player)) {
+            return;
+        }
         Identifier source = player.level().dimension().identifier();
         List<? extends Waystone> waystones = event.getWaystones();
         waystones.removeIf(waystone -> !isAllowed(source, waystone.getDimension().identifier()));
@@ -57,6 +60,9 @@ public final class WaystonesCompat {
         }
         Entity entity = event.getContext().getEntity();
         if (!(entity instanceof ServerPlayer player)) {
+            return;
+        }
+        if (DimensionTravelGuard.isTravelExempt(player)) {
             return;
         }
         Identifier source = player.level().dimension().identifier();
