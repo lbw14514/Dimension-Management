@@ -8,7 +8,7 @@
 
 1. 服务端先启动一次，mod 生成 `config/dimension-management/runtime-dimensions.json`。
 2. 用这个界面打开文件。
-3. 逐维度改开关、来源、种子、维度类型、世界预设、生成器、生物群系预设，以及规则/难度。
+3. 逐维度改开关、来源、种子、维度类型、世界预设、生成器、生物群系预设，以及规则/难度、传送开关。
 4. 保存，把文件放回服务端同一个位置。
 5. 重启服务端，mod 读取文件并生成数据包。
 
@@ -23,6 +23,7 @@
 - 规则/难度窗口：难度、游戏模式、刷怪开关、时间、天气、清理模式、游戏规则列表
 - 游戏规则从 `server.gamerules` 下拉选择，支持布尔和整数
 - 维度类型、生成器设置、生物群系预设从服务端环境下拉选择，也可以手输
+- 传送窗口：逐维度配置允许离开、允许进入、其他模组、Waystones 四个开关
 - 玩家扫描窗口：选择管理员扫描豁免的权限等级 0 到 4
 - 保存时保留 `server`、`defaults` 和未知字段
 
@@ -105,7 +106,12 @@ ctest --test-dir build -C Release --output-on-failure
       },
       "content": { "default": "deny" },
       "isolation": {},
-      "travel": {}
+      "travel": {
+        "allow_outgoing": true,
+        "allow_incoming": true,
+        "other_mods": true,
+        "waystones": true
+      }
     }
   ]
 }
@@ -150,6 +156,18 @@ ctest --test-dir build -C Release --output-on-failure
 - 游戏规则：从 `server.gamerules` 选规则 ID，填值后添加/更新；选中列表行可以改值或删除。布尔规则填 true/false，整数规则填整数。
 
 规则改完点确定，回到主界面再点保存才会写入单文件。`server.gamerules` 由 mod 在服务端启动时刷新，界面里的环境列表只读。
+
+## 传送
+
+选中维度后点 `传送`：
+
+- `allow_outgoing`：允许从该维度离开。
+- `allow_incoming`：允许进入该维度。
+- `other_mods`：非 Waystones 的跨维度传送是否受开关限制。
+- `waystones`：Waystones 传送开关。
+- 两个维度之间传送需要离开方允许离开且进入方允许进入；字段未写时默认允许。
+- 权限等级 4（OP）的管理员不受这些开关、内容策略传送拦截和 Waystones 列表过滤限制。
+- 结果写到当前维度的 `travel` 对象，保存后生效，需要重启服务端。
 
 ## 玩家扫描
 

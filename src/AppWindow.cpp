@@ -12,6 +12,7 @@
 #include "GeneratorWindow.h"
 #include "PlayerScanWindow.h"
 #include "RulesWindow.h"
+#include "TravelWindow.h"
 #include "Utf8.h"
 
 namespace dmui {
@@ -50,6 +51,7 @@ enum ControlId : int {
     ID_ADVANCED = 1023,
     ID_DIMENSION_TYPE = 1024,
     ID_PLAYER_SCAN = 1025,
+    ID_TRAVEL = 1026,
 };
 
 using json = ConfigStore::json;
@@ -308,6 +310,11 @@ LRESULT AppWindow::handleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
                 case ID_PLAYER_SCAN:
                     if (code == BN_CLICKED) {
                         onEditPlayerScan();
+                    }
+                    break;
+                case ID_TRAVEL:
+                    if (code == BN_CLICKED) {
+                        onEditTravel();
                     }
                     break;
                 case ID_WORLD_TYPE:
@@ -635,6 +642,11 @@ void AppWindow::createControls() {
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_CONTENT), instance_, nullptr
     );
+    travelButton_ = CreateWindowExW(
+            0, L"BUTTON", L"传送",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_TRAVEL), instance_, nullptr
+    );
     scanButton_ = CreateWindowExW(
             0, L"BUTTON", L"玩家扫描",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
@@ -654,7 +666,7 @@ void AppWindow::createControls() {
             seedLabel_, seedEdit_, typeModeLabel_, typeModeCombo_, typeLabel_, typeCombo_,
             worldPresetLabel_, worldPresetCombo_,
             generatorLabel_, generatorCombo_, generatorButton_, biomeLabel_, biomeCombo_,
-            newButton_, deleteButton_, environmentButton_, rulesButton_, contentButton_, scanButton_, statusText_,
+            newButton_, deleteButton_, environmentButton_, rulesButton_, contentButton_, travelButton_, scanButton_, statusText_,
     };
     for (HWND control : controls) {
         applyFont(control);
@@ -758,7 +770,8 @@ void AppWindow::layoutControls() {
     MoveWindow(environmentButton_, kMargin + 216, y, 100, 26, TRUE);
     MoveWindow(rulesButton_, kMargin + 324, y, 100, 26, TRUE);
     MoveWindow(contentButton_, kMargin + 432, y, 100, 26, TRUE);
-    MoveWindow(scanButton_, kMargin + 540, y, 100, 26, TRUE);
+    MoveWindow(travelButton_, kMargin + 540, y, 100, 26, TRUE);
+    MoveWindow(scanButton_, kMargin + 648, y, 100, 26, TRUE);
 
     MoveWindow(statusText_, kMargin, statusY, width - 2 * kMargin, 20, TRUE);
 
@@ -1403,6 +1416,33 @@ void AppWindow::onEditContent() {
     populateList();
     selectById(selectedId);
     setStatus(L"内容策略已更新，点保存写入文件", false);
+}
+
+void AppWindow::onEditTravel() {
+    if (store_ == nullptr || currentIndex_ < 0) {
+        return;
+    }
+    if (!commitDetail()) {
+        return;
+    }
+    DimensionEntry* entry = currentEntry();
+    if (entry == nullptr) {
+        return;
+    }
+    json travel = json::object();
+    const auto travelIt = entry->config.find("travel");
+    if (travelIt != entry->config.end() && travelIt->is_object()) {
+        travel = *travelIt;
+    }
+    const std::string selectedId = entry->id();
+    if (!TravelWindow::edit(hwnd_, travel)) {
+        return;
+    }
+    entry->config["travel"] = travel;
+    dirty_ = true;
+    populateList();
+    selectById(selectedId);
+    setStatus(L"传送开关已更新，点保存写入文件", false);
 }
 
 void AppWindow::onEditPlayerScan() {

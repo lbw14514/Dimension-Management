@@ -90,7 +90,12 @@ const char* kProfile = R"({
       "rules": {},
       "content": { "default": "deny" },
       "isolation": {},
-      "travel": {}
+      "travel": {
+        "allow_outgoing": false,
+        "allow_incoming": true,
+        "other_mods": false,
+        "waystones": true
+      }
     },
     {
       "id": "minecraft:overworld",
@@ -141,6 +146,14 @@ int main() {
         expect(sky != nullptr && sky->typeValue() == "minecraft:overworld", "reads type id");
         expect(sky != nullptr && sky->worldPreset() == "minecraft:normal", "reads world preset");
         expect(sky != nullptr && sky->seed() == "123", "reads seed");
+        expect(sky != nullptr && sky->config["travel"]["allow_outgoing"] == false,
+               "reads travel allow_outgoing");
+        expect(sky != nullptr && sky->config["travel"]["allow_incoming"] == true,
+               "reads travel allow_incoming");
+        expect(sky != nullptr && sky->config["travel"]["other_mods"] == false,
+               "reads travel other_mods");
+        expect(sky != nullptr && sky->config["travel"]["waystones"] == true,
+               "reads travel waystones");
         expect(store.exemptPermissionLevel() == 3, "reads exempt permission level");
         store.setExemptPermissionLevel(4);
 
@@ -164,6 +177,8 @@ int main() {
                "new dimension defaults to normal world preset");
         expect(added != nullptr && !added->hasGenerator(),
                "new dimension does not invent a generator");
+        expect(added != nullptr && added->config.contains("travel") && added->config["travel"].is_object(),
+               "new dimension has travel object");
 
         expect(!store.addDimension("Bad ID", error), "rejects invalid dimension id");
         expect(!store.addDimension("dimensionmanagement:sky", error), "rejects duplicate dimension");
@@ -178,6 +193,10 @@ int main() {
         expect(store.exemptPermissionLevel() == 4, "keeps exempt permission level");
         const auto* sky = find(store, "dimensionmanagement:sky");
         expect(sky != nullptr && sky->structures, "keeps structures=true");
+        expect(sky != nullptr && sky->config["travel"]["allow_outgoing"] == false,
+               "keeps travel allow_outgoing");
+        expect(sky != nullptr && sky->config["travel"]["other_mods"] == false,
+               "keeps travel other_mods");
         expect(find(store, "dimensionmanagement:new_test") != nullptr, "keeps added dimension");
 
         const int index = findIndex(store, "dimensionmanagement:new_test");
